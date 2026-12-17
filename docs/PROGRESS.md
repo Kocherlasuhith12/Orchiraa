@@ -25,11 +25,34 @@ The first live run failed in the calculator test with workflow_revision_exhauste
 
 The final live research run `cfd8fba0-fe6a-49c6-9387-d2e65589d803` used 7 model calls, 1 tool call and 9 steps in 99640 ms.
 
-Pending and known limits:
+### External and multi-task live runs
 
-* Live Wikipedia retrieval is unverified. The earlier local attempt failed with workflow_revision_exhausted, and it was not rerun after these fixes. Live Brave search has never been run.
-* Live research covers one-task calculator objectives. Multi-task research is unmeasured.
-* Model review can accept a misquoted value. The captured evidence excerpt remains the reliable figure.
+The owner approved Wikipedia access and configured a Brave key. Earlier rounds exposed four defects, fixed in `2f02b17`:
+
+* With several tasks, agents judged each task by the whole objective. They now receive only their own task.
+* Wikipedia search snippets could be arbitrary fragments, including code. The tool now captures article introductions.
+* Brave replies included news, videos and infoboxes. One ordinary query exceeded the 65,536-byte cap. Requests now ask for web results only. The largest of three measured replies was 11,504 bytes.
+* Agents rejected correct clock readings as future dates. They now receive the current UTC date.
+
+The final batch ran the service directly against qwen3:4b, with one run per case.
+
+| Case | Tasks | Result | Model calls | Tool calls | Duration ms |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Wikipedia, FastAPI | 1 | completed | 7 | 1 | 136218 |
+| Wikipedia, Eiffel Tower | 1 | completed | 7 | 1 | 221483 |
+| Brave, FastAPI | 1 | completed | 7 | 1 | 130282 |
+| Two calculations | 2 | completed | 12 | 2 | 205186 |
+| Datetime and calculator | 2 | completed | 12 | 2 | 181203 |
+| Calculator and Wikipedia | 2 | completed | 12 | 2 | 219734 |
+| Calculator and UTC date | 2 | workflow_revision_exhausted | 13 | 2 | 230483 |
+| Brave and calculator | 2 | completed | 12 | 2 | 244922 |
+
+The failed run requested a full timestamp for a criterion that asked for a date only. A revision repeats analysis and review but cannot call tools again, so a wrong tool call ends the run. The gated `--live-wikipedia` pytest case was not run. The batch covered the same objective.
+
+Known limits:
+
+* Results are single runs of a small model. Evidence IDs differ per run, so outcomes can vary.
+* Model review can accept unsupported wording or a misquoted value. The captured evidence excerpt remains the reliable figure.
 
 # Phase 03 · Intelligent supervisor orchestration · 0.3.0
 
