@@ -20,6 +20,10 @@ Before every invocation, application code validates the argument schema, checks 
 
 Preserve all verified 0.3.0 endpoints and tests. Exercise the first live research workflow with one task and bounded tool calls. Measure actual model dispatches, tool calls and durations. Verification remains mandatory. The Phase 3 live suite took 148.82 seconds, which provides a reference measurement for the existing routes.
 
+## 018 · Request-scoped progress streaming
+
+Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
+
 ## 017 · Greedy decoding for constrained JSON
 
 The Ollama adapter sends temperature 0 whenever it sends a JSON schema. This covers the sequential, supervised and research routes. The single-agent route keeps the model's own sampling defaults. Under the installed qwen3:4b default of 0.6, sampled JSON sometimes corrupted copied values, such as "17 and 2: 391" for "17 and 23". A corrupted completion criterion cannot be repaired by the analyst, so the run exhausted its revisions. Greedy decoding reduces this variation. It does not guarantee accurate model text. Measurements are in PROGRESS.

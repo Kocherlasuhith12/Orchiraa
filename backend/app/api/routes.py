@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
 
 from app.core.errors import ProviderFailure, ProviderTimeout, ProviderUnavailable
 from app.providers.base import ModelProvider
@@ -8,8 +9,8 @@ from app.schemas.api import ErrorResponse, Health, RunRequest, RunResponse, Syst
 from app.schemas.workflow import WorkflowRunRequest, WorkflowRunResponse
 from app.schemas.supervised import SupervisedResponse
 from app.services.supervised import SupervisedService
-from app.schemas.research import ResearchResponse, ToolCatalog
-from app.services.research import ResearchWorkflow
+from app.schemas.research import ResearchResponse, StreamEvent, ToolCatalog
+from app.services.research import ResearchWorkflow, stream_research
 from app.tools.network import registry
 from app.services.execution import ExecutionService
 from app.services.workflow import WorkflowService
@@ -93,3 +94,16 @@ async def available_tools(request: Request) -> ToolCatalog:
 async def run_research(body: WorkflowRunRequest, request: Request, provider: Provider) -> ResearchResponse:
     settings = request.app.state.settings
     return await ResearchWorkflow(provider, settings, registry(settings), request.state.request_id, body).run()
+
+
+@router.post("/api/v1/workflows/research/stream", response_class=StreamingResponse, responses={
+    200: {"model": StreamEvent, "content": {"text/event-stream": {}},
+          "description": "Server-sent events. Each data line is one StreamEvent."},
+    **{code: {"model": ErrorResponse} for code in (400, 408, 413, 415, 422)}
+})
+async def stream_research_run(body: WorkflowRunRequest, request: Request, provider: Provider) -> StreamingResponse:
+    """Run research and report progress as it happens. Failures after the start arrive as run_failed events."""
+    settings = request.app.state.settings
+    events = stream_research(provider, settings, registry(settings), request.state.request_id, body)
+    return StreamingResponse(events, media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

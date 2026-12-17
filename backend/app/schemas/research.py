@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from app.schemas.api import ErrorDetail
 from app.schemas.workflow import ExecutionPlan, Point, StrictRecord, Summary, TaskID, Title
 from app.schemas.supervised import VerificationOutput
 from app.tools.registry import ToolInfo
@@ -93,6 +94,25 @@ class AgentEvent(StrictRecord):
     task_id: int | None
     duration_ms: int
     model_calls: int
+
+
+class StreamEvent(StrictRecord):
+    """One progress event. The fields after timestamp depend on the event type."""
+
+    type: Literal["run_started", "step_started", "step_completed", "plan", "evidence", "review",
+                  "run_completed", "run_failed"]
+    sequence: int
+    execution_id: UUID
+    timestamp: datetime
+    agent_name: str | None = None
+    task_id: int | None = None
+    duration_ms: int | None = None
+    model_calls: int | None = None
+    plan: ExecutionPlan | None = None
+    evidence: list[Evidence] | None = None
+    review: VerificationOutput | None = None
+    result: "ResearchResponse | None" = None
+    error: ErrorDetail | None = None
 
 
 class ResearchResponse(StrictRecord):

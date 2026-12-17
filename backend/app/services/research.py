@@ -1,5 +1,7 @@
 import asyncio
+import itertools
 import re
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timezone
 from time import monotonic
 from typing import TypedDict
@@ -12,7 +14,8 @@ from app.agents.structured import compact
 from app.agents.supervised import structured_prompt
 from app.core.errors import AppError, BudgetExceeded, ContextLimit, InvalidState, RevisionExhausted
 from app.schemas.research import (AgentEvent, CitedFinding, CitedReport, PublishedResearchReport,
-                                  ResearchResponse, ResearchSummary, Route, ToolSelection)
+                                  ResearchResponse, ResearchSummary, Route, StreamEvent, ToolSelection)
+from app.schemas.api import ErrorDetail
 from app.schemas.supervised import VerificationOutput
 from app.schemas.workflow import ExecutionPlan, PlanTask
 from app.tools.executor import ToolExecutor, event
@@ -26,7 +29,9 @@ class Cursor(TypedDict):
 class ResearchWorkflow:
     """One graph and its mutable state belong to one invocation of the research route."""
 
-    def __init__(self, provider, settings, registry, execution_id, request):
+    def __init__(self, provider, settings, registry, execution_id, request,
+                 emit: Callable[..., None] = lambda kind, **fields: None):
+        self.emit = emit
         self.cfg = settings
         self.id = execution_id
         self.start = monotonic()
@@ -178,15 +183,29 @@ class ResearchWorkflow:
                  "executor": self.tools, "research_summarize": self.synthesis, "analyst": self.analysis,
                  "verification": self.verification, "report": self.reporting, "finalizer": self.finalize}
 
+        def task_id(name):
+            return self.task.task_id if self.task and name not in ("report", "finalizer") else None
+
         def wrap(name, execute):
             async def node(state):
                 if len(self.trace) >= self.cfg.research_max_steps:
                     raise BudgetExceeded()
                 started = monotonic()
+                # The supervisor has not chosen its task yet, so its start event carries none.
+                self.emit("step_started", agent_name=name, model_calls=self.calls,
+                          task_id=None if name == "supervisor" else task_id(name))
+                known = len(self.executor.evidence)
                 await execute()
-                self.trace.append(AgentEvent(agent_name=name, task_id=self.task.task_id if self.task and
-                    name not in ("report", "finalizer") else None, duration_ms=int((monotonic()-started)*1000),
-                    model_calls=self.calls))
+                step = AgentEvent(agent_name=name, task_id=task_id(name),
+                                  duration_ms=int((monotonic()-started)*1000), model_calls=self.calls)
+                self.trace.append(step)
+                if name == "planner":
+                    self.emit("plan", plan=self.plan)
+                elif name == "executor":
+                    self.emit("evidence", task_id=step.task_id, evidence=list(self.executor.evidence.values())[known:])
+                elif name == "verification":
+                    self.emit("review", task_id=step.task_id, review=self.reviews[-1])
+                self.emit("step_completed", **step.model_dump())
                 return {"stage": name}
             return node
 
@@ -234,3 +253,39 @@ class ResearchWorkflow:
         event("research.finished", self.id, status="completed", model_calls=self.calls, tool_calls=result.tool_calls,
               duration_ms=result.duration_ms)
         return result
+
+
+async def stream_research(provider, settings, registry, execution_id, request,
+                          heartbeat: float = 15) -> AsyncIterator[str]:
+    """Run one workflow and yield its progress as server-sent events. Closing the stream cancels the run."""
+    queue: asyncio.Queue[StreamEvent] = asyncio.Queue()
+    sequence = itertools.count(1)
+
+    def emit(kind, **fields):
+        queue.put_nowait(StreamEvent(type=kind, sequence=next(sequence), execution_id=execution_id,
+                                     timestamp=datetime.now(timezone.utc), **fields))
+
+    async def execute():
+        emit("run_started")
+        try:
+            result = await ResearchWorkflow(provider, settings, registry, execution_id, request, emit).run()
+            emit("run_completed", result=result)
+        except Exception as exc:
+            # Headers are already sent, so every failure must travel as a sanitized event.
+            known = exc if isinstance(exc, AppError) else AppError()
+            emit("run_failed", error=ErrorDetail(code=known.code, message=known.message, request_id=execution_id))
+
+    task = asyncio.create_task(execute())
+    try:
+        while True:
+            try:
+                item = await asyncio.wait_for(queue.get(), heartbeat)
+            except TimeoutError:
+                yield ": keep-alive\n\n"
+                continue
+            yield f"id: {item.sequence}\nevent: {item.type}\ndata: {item.model_dump_json(exclude_none=True)}\n\n"
+            if item.type in ("run_completed", "run_failed"):
+                return
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)

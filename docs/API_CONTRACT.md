@@ -181,3 +181,20 @@ The HTTP server can reject invalid network traffic before the application receiv
 For example, the evidence projection from a successful calculator call contains `{"source_type":"calculator","source_title":"Calculator","source_url":null,"excerpt":"17*23 = 391"}`. A full record also includes the generated evidence, execution, task and tool call IDs, captured timestamp and SHA-256 hash. A report or published review limitation containing a model-authored link is rejected with research_output_invalid. Links in intermediate findings are not checked and are not sources. Consumers should render model content and excerpts as plain text.
 
 Errors use the existing correlated ErrorResponse. Unknown tools, invalid arguments, denied destinations, exceeded budgets and exhausted evidence capacity return 422. Unconfigured web search returns 503 if requested. Invalid upstream results, citations or model outputs return 502. Tool and workflow timeouts return 504. Existing provider-specific errors retain their codes.
+
+### Live progress
+
+`POST /api/v1/workflows/research/stream` takes the same request as the research run route and returns `text/event-stream`. Each event has an `id`, an `event` name and one JSON `data` line. Every data object carries type, sequence, execution_id and timestamp. Sequence starts at 1 and has no gaps. Absent optional fields are omitted.
+
+| Event | Additional fields |
+| --- | --- |
+| run_started | none |
+| step_started | agent_name, model_calls, and task_id when known |
+| plan | plan |
+| evidence | task_id, evidence: the records this step added |
+| review | task_id, review |
+| step_completed | agent_name, model_calls, duration_ms, and task_id when known |
+| run_completed | result: the complete research response |
+| run_failed | error: code, message and request_id |
+
+Agent names are planner, supervisor, research_select, executor, research_summarize, analyst, verification, report and finalizer. Exactly one of run_completed or run_failed ends a stream that finishes. Validation and body errors still return an HTTP error before streaming. Later failures, including an excessive max_tasks, arrive as run_failed with HTTP 200. Comment lines keep an idle connection open. Closing the connection cancels the run. A run cannot be resumed or replayed, so a client that loses its connection must start again. Use fetch to read the stream, because browser EventSource cannot send POST.
