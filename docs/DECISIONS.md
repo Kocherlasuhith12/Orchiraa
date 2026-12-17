@@ -1,5 +1,15 @@
 # Architecture decisions
 
+## 011 · Model-proposed routing under deterministic authorization
+
+Expose supervision on a separate route. Preserve the Phase 2 service for predictable sequential analysis. Treat the objective, findings and feedback as data. Use strict records, schema-constrained Ollama generation and independent action/target validation. An invalid recommendation fails closed. Fixed action names map to graph edges. Model text never selects a Python callable.
+
+## 012 · Reserve the cost of all permitted revisions
+
+For N tasks the minimum is 3 + 4N calls. The fixed three cover planning, selecting the final report and generating it. Each task adds a routing decision for analysis, analysis, a routing decision for verification and verification. Each revision repeats four calls. With R revisions allowed per task the worst case is 3 + 4N(1 + R) calls and one more step for finalization. A plan is admitted only if both ceilings cover that worst case. The service may reject a plan that could have finished without revision. This ensures the mandatory final stages still fit if every allowed revision is used.
+
+The default of 27 calls supports three tasks with one revision each. The proposed 24 would reject that plan. The 32-step ceiling accommodates its 28 steps. A 600-second wall-clock deadline and the independent per-call deadline still apply. Context caps cover prompts and schemas together. Required context that cannot fit returns a controlled error. The trace contains at most one event per step. No package was added for supervision.
+
 ## 009 · Sequential LangGraph state for 0.2.0
 
 Compile one small graph per execution to isolate provider bindings, progress counters and failure telemetry. Plan once and visit the same analyst node for each task. Derive the step ceiling from the task cap. Check the entire remaining budget before analyst dispatch. A deterministic finalizer avoids an additional generation and can enforce exact ordered coverage.

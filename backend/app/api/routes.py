@@ -6,6 +6,8 @@ from app.core.errors import ProviderFailure, ProviderTimeout, ProviderUnavailabl
 from app.providers.base import ModelProvider
 from app.schemas.api import ErrorResponse, Health, RunRequest, RunResponse, SystemStatus
 from app.schemas.workflow import WorkflowRunRequest, WorkflowRunResponse
+from app.schemas.supervised import SupervisedResponse
+from app.services.supervised import SupervisedService
 from app.services.execution import ExecutionService
 from app.services.workflow import WorkflowService
 
@@ -25,6 +27,19 @@ async def get_service(provider: Provider) -> ExecutionService:
 
 async def get_workflow_service(request: Request, provider: Provider) -> WorkflowService:
     return WorkflowService(provider, request.app.state.settings)
+
+
+async def get_supervised_service(request: Request, provider: Provider) -> SupervisedService:
+    return SupervisedService(provider, request.app.state.settings)
+
+
+@router.post("/api/v1/workflows/supervised/run", responses={
+    code: {"model": ErrorResponse} for code in (400, 408, 413, 415, 422, 500, 502, 503, 504)
+})
+async def run_supervised(body: WorkflowRunRequest, request: Request,
+                         service: Annotated[SupervisedService, Depends(get_supervised_service)]) -> SupervisedResponse:
+    """Route analysis and model-based reviews, then report on accepted findings."""
+    return await service.run(body, request.state.request_id)
 
 
 @router.get("/health")

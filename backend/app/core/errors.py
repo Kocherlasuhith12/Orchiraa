@@ -28,6 +28,36 @@ class PlanInvalid(AppError):
     message = "The planner returned an invalid plan."
 
 
+class SupervisorInvalid(AppError):
+    status_code = 502
+    code = "supervisor_decision_invalid"
+    message = "The supervisor returned an invalid decision."
+
+
+class VerificationInvalid(AppError):
+    status_code = 502
+    code = "verification_output_invalid"
+    message = "The verification assessment was invalid."
+
+
+class ReportInvalid(AppError):
+    status_code = 502
+    code = "report_output_invalid"
+    message = "The report failed validation."
+
+
+class TransitionInvalid(AppError):
+    status_code = 502
+    code = "workflow_transition_invalid"
+    message = "The proposed workflow transition is unavailable."
+
+
+class RevisionExhausted(AppError):
+    status_code = 422
+    code = "workflow_revision_exhausted"
+    message = "A task still requires revision after its allowance was used."
+
+
 class AnalystInvalid(AppError):
     status_code = 502
     code = "analyst_output_invalid"

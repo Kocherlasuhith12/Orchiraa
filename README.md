@@ -2,7 +2,7 @@
 
 **Multiple Agents. One Intelligence.**
 
-Orchiraa is an AI engineering portfolio project for orchestrating research and analysis. Version **0.2.0 · Multi-agent intelligence** adds a sequential planner and analyst workflow. Submit an objective to receive an ordered plan, one finding per task and measured execution metadata. The single-agent endpoint remains available.
+Orchiraa is an AI engineering portfolio project for orchestrating research and analysis. Version **0.3.0 · Intelligent supervisor orchestration** adds a supervisor, model-based reviewer, bounded revisions and a structured report alongside the sequential workflow. Submit an objective to receive an ordered plan, one finding per task and measured execution metadata. The single-agent endpoint remains available.
 
 ## Start from the folder open in Antigravity
 
@@ -43,6 +43,26 @@ Invoke-RestMethod "$api/api/v1/workflows/run" -Method Post -ContentType 'applica
 
 The planner proposes tasks. The analyst handles them in order. A deterministic finalizer checks the recorded work before returning a completed response. Findings draw on model knowledge. [Workflow walkthrough](docs/ARCHITECTURE.md) · [Live results](docs/PROGRESS.md)
 
+## Run the supervised workflow
+
+```powershell
+$body = @{objective='Explain why structured outputs are useful in AI systems.'; max_tasks=1} | ConvertTo-Json
+Invoke-RestMethod "$api/api/v1/workflows/supervised/run" -Method Post -ContentType 'application/json' -Body $body | ConvertTo-Json -Depth 12
+```
+
+The response includes the plan, accepted findings, review history, report and a timed trace. Both generation and verification use the local model. A reviewer can request changes to a particular task. Application code checks eligibility and budgets on every dispatch. [Supervised examples and timings](docs/PROGRESS.md)
+
+| Supervised setting | Default | Accepted range |
+| --- | ---: | --- |
+| ORCHIRAA_SUPERVISOR_MAX_TASKS | 3 | 1–8 |
+| ORCHIRAA_SUPERVISOR_MAX_MODEL_CALLS | 27 | 1–128 |
+| ORCHIRAA_SUPERVISOR_MAX_STEPS | 32 | 1–129 |
+| ORCHIRAA_SUPERVISOR_MAX_REVISIONS_PER_TASK | 1 | 0–3 |
+| ORCHIRAA_SUPERVISOR_TIMEOUT_SECONDS | 600 | Greater than zero through 1800 |
+| ORCHIRAA_SUPERVISOR_MAX_CONTEXT_CHARS | 16000 | 2048–64000 including the schema |
+
+The existing per-call deadline and token limit also apply. If the validated plan cannot fit its worst-case revision allowance, the service returns a budget error before dispatching an analyst. Separate settings preserve the sequential endpoint's behavior.
+
 ## Configuration
 
 Process environment variables take precedence over root `.env`. Copy the example before the first start. Phase 1.1 filters dotenv entries by the `ORCHIRAA_` prefix. You can keep other applications' settings in the same file. Orchiraa validates its own entries at startup, including unknown prefixed keys in that file.
@@ -69,6 +89,8 @@ Process environment variables take precedence over root `.env`. Copy the example
 The caller can lower the task cap. The server reserves one call for planning and reduces the effective task cap to the remaining call budget. The step ceiling is that effective cap plus two. The provider deadline still applies per call. In auto mode the single-agent route uses the model default. Structured Ollama calls request thinking off to preserve the budget for JSON. Explicit on enables it.
 
 ## Verification
+
+Phase 3 stabilization passed 112 offline tests with three opt-in live skips. See the verification record in PROGRESS for live suite results. The supervised API completed real one- and two-task runs on qwen3:4b in 86.518 and 183.015 seconds. [Captured responses and traces](docs/PROGRESS.md)
 
 Ollama 0.40.22 reports `qwen3:4b` with a thinking default of true and advertised values of `[true]`. Auto preserves that behavior for plain-text single-agent execution. Use an explicit mode only on a model that supports the desired setting. A token budget can expire before a thinking model produces its final answer. Orchiraa returns a sanitized 502 for empty final content. [Ollama thinking controls](https://docs.ollama.com/capabilities/thinking)
 

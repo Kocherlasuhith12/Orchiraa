@@ -1,4 +1,4 @@
-# HTTP API · 0.2.0
+# HTTP API · 0.3.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless.
 
@@ -7,7 +7,7 @@ Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; ma
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.2.0"}
+{"status":"ok","version":"0.3.0"}
 ```
 
 ## GET /api/v1/system/status
@@ -112,6 +112,30 @@ Observed one-task response from the local model.
 | 500 | workflow_state_invalid | Inconsistent state, counters or coverage |
 
 All workflow failures use the existing correlated error envelope. Provider errors retain their existing codes, including provider_timeout for a single slow call.
+
+## POST /api/v1/workflows/supervised/run
+
+Send the same strict objective and optional max_tasks fields as the sequential route. The independent supervised task ceiling applies. Request IDs correlate successful executions, errors and server-side trace events.
+
+```json
+{"objective":"Explain why structured outputs are useful in AI systems.","max_tasks":1}
+```
+
+HTTP 200 carries execution_id, status, objective, plan, findings, verification_results, final_report, execution_trace, steps_executed, model_calls, revisions_performed and duration_ms. Findings follow plan order. Reviews are grouped by task, with all attempts in order. The trace gives the actual chronological order. Each event includes an application-generated sequence number, agent, optional task ID, outcome, status, UTC timestamp, duration and cumulative model calls. Only successful responses carry the full trace. Error responses retain the original envelope. [Captured live results](PROGRESS.md)
+
+For example, the one-task live run returned execution ID `941841bc-8d67-4a67-a1c2-7ae9aa1f061a`, status `completed`, seven model calls, eight trace events and duration_ms 86518. Its final report was titled “Why Structured Outputs Are Useful in AI Systems”. The complete JSON response is in the Phase 3 verification record.
+
+A final report includes title, executive_summary, sections with task references, key_findings, conclusion and limitations. The application adds basis=model_generated_analysis and retains accepted reviewers' limitations in review_limitations. Report sections must collectively cover all accepted IDs. The response never treats model assessments as external evidence.
+
+| HTTP | Additional error | Meaning |
+| --- | --- | --- |
+| 502 | supervisor_decision_invalid | Invalid decision JSON, action, fields or target shape |
+| 502 | workflow_transition_invalid | Well-formed decision is ineligible in this state |
+| 502 | verification_output_invalid | Invalid review, contradictory assessment or mismatched task |
+| 502 | report_output_invalid | Invalid report or incomplete/unknown task references |
+| 422 | workflow_revision_exhausted | Task still requires changes after the configured revision count |
+
+Existing workflow budget, context, state, timeout, validation and provider errors apply.
 
 ## Errors
 

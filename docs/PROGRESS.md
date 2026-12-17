@@ -1,3 +1,487 @@
+# Phase 03 · Intelligent supervisor orchestration · 0.3.0
+
+## Final Phase 3 stabilization
+
+The owner verified connectivity at `http://127.0.0.1:11434` with the installed `qwen3:4b` model (2.5 GB). Before stabilization, `.\.venv\Scripts\python.exe -m pytest backend/tests -m live --live-ollama -q` returned **3 passed, 108 deselected in 160.85s (0:02:40)**. This resolved the earlier `provider_unavailable` blocker.
+
+Added metadata-only service lifecycle events and bounded report context construction. Regression tests exercise success and upstream failure, field allowlisting, correlation, oversized findings and refusal before dispatch when required caveats cannot fit.
+
+| Verification command | Observed result |
+| --- | --- |
+| `.\.venv\Scripts\python.exe -m pytest backend/tests/test_supervised.py -q` | 31 passed in 2.15s |
+| `.\.venv\Scripts\python.exe -m pytest backend/tests -q -rs` | 112 passed, 3 opt-in live skips in 5.41s |
+| `.\.venv\Scripts\python.exe -m pip check` | No broken requirements found |
+| `.\.venv\Scripts\python.exe -m pytest backend/tests -m live --live-ollama -q` | 3 passed, 108 deselected in 148.82s (0:02:28) |
+
+The live rerun used the stabilized implementation. Collection preceded addition of the four offline regression cases. The existing Ollama server and model configuration served all three routes. Phase 3 is ready for Phase 4 planning. Run ownership, evidence provenance and restart recovery remain open design decisions.
+
+## Verified starting point
+
+Reviewed the uncommitted 0.2.0 implementation on main against the Phase 1 baseline. Reproduced 78 offline passes with two opt-in skips (1.95 s) and two real Ollama passes (41.97 s). The independent review reported 67.48 s for its live run. Added service injection, a plain-provider fallback integration regression and recursion-error mapping coverage. The stabilized offline suite passed 81 tests with two skips in 1.13 s. Dependency integrity passed. The verified Phase 2 commit is d397837.
+
+## Verification and handoff
+
+The Phase 3 offline suite passed 108 tests with 0 failed and 3 opt-in live skips in 5.18 s. Tests exercise all five agent roles, out-of-plan routing, strict verification and report schemas, revision feedback and history, exhaustion, mandatory budget reservation, correlation, cancellation, timeout, concurrency and deterministic finalization. The final full suite with live Ollama enabled passed all 111 tests in 134.34 s, including single-agent, sequential and supervised inference. Version 0.3.0 uses the previous dependency lock. The credential-pattern check found no hits in the changed source and documentation. These results preceded final stabilization.
+
+## Live supervised workflow results
+
+Both requests ran sequentially over HTTP against Uvicorn and local qwen3:4b with default Phase 3 limits. The client validated the complete response schema, execution ID and correlation header, task coverage, revision count and trace length. Both ended with every task accepted. The measurements below include provider waits, routing and finalization.
+
+| Tasks | HTTP | Execution ID | Model calls | Graph steps | Revisions | Duration ms | Report ms |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 200 | 941841bc-8d67-4a67-a1c2-7ae9aa1f061a | 7 | 8 | 0 | 86518 | 27275 |
+| 2 | 200 | 992981f5-2e01-4531-b44a-2a5b2588b1ac | 11 | 12 | 0 | 183015 | 60571 |
+
+The default task cap of three with one permitted revision each needs capacity for 27 model calls and 28 steps. The 600-second deadline remains independent of that reservation. Model service time varies considerably. In the two-task run, report generation alone took 60.571 s. The maximum three-task, all-revisions case has not been live-benchmarked.
+
+## Captured response examples
+
+The verification assessments and reports below are model-generated. The application supplies execution metadata and the assessment basis.
+
+<details><summary>1-task supervised response · Why Structured Outputs Are Useful in AI Systems</summary>
+
+```json
+{
+  "execution_id": "941841bc-8d67-4a67-a1c2-7ae9aa1f061a",
+  "objective": "Explain why structured outputs are useful in AI systems.",
+  "status": "completed",
+  "plan": {
+    "objective": "Explain why structured outputs are useful in AI systems.",
+    "tasks": [
+      {
+        "task_id": 1,
+        "title": "Define structured outputs in AI",
+        "instruction": "Identify what structured outputs mean in the context of AI systems",
+        "completion_criteria": "A clear definition of structured outputs that specifies they are organized data formats (e.g., JSON, XML) that explicitly represent relationships between data elements."
+      }
+    ]
+  },
+  "findings": [
+    {
+      "task_id": 1,
+      "summary": "Structured outputs in AI systems refer to organized data formats like JSON or XML that explicitly define relationships between data elements, ensuring clarity and consistency in AI interactions.",
+      "key_points": [
+        "Structured outputs are organized data formats (e.g., JSON, XML).",
+        "They explicitly represent relationships between data elements.",
+        "This organization enhances clarity and consistency in AI system interactions."
+      ],
+      "criteria_met": true,
+      "title": "Define structured outputs in AI",
+      "model": "qwen3:4b",
+      "duration_ms": 10154,
+      "basis": "model_generated_analysis"
+    }
+  ],
+  "verification_results": [
+    {
+      "task_id": 1,
+      "verdict": "accepted",
+      "criteria_results": [
+        {
+          "assessment": "alignment",
+          "met": true
+        },
+        {
+          "assessment": "completeness",
+          "met": true
+        },
+        {
+          "assessment": "internal_consistency",
+          "met": true
+        }
+      ],
+      "issues": [],
+      "revision_instruction": null,
+      "limitations": []
+    }
+  ],
+  "final_report": {
+    "title": "Why Structured Outputs Are Useful in AI Systems",
+    "executive_summary": "Structured outputs in AI systems provide organized data formats such as JSON or XML that explicitly define relationships between data elements, enhancing clarity and consistency in AI interactions.",
+    "sections": [
+      {
+        "heading": "Definition of Structured Outputs in AI",
+        "content": "Structured outputs in AI systems refer to organized data formats like JSON or XML that explicitly define relationships between data elements, ensuring clarity and consistency in AI interactions.",
+        "related_task_ids": [
+          1
+        ]
+      }
+    ],
+    "key_findings": [
+      "Structured outputs are organized data formats (e.g., JSON, XML).",
+      "They explicitly represent relationships between data elements.",
+      "This organization enhances clarity and consistency in AI system interactions."
+    ],
+    "conclusion": "Structured outputs improve AI system functionality by providing clear, consistent data structures that facilitate reliable and interpretable AI interactions.",
+    "limitations": [
+      "The analysis relies on model-generated insights without empirical validation.",
+      "Uncertainty exists regarding real-world performance metrics beyond the scope of this analysis."
+    ],
+    "basis": "model_generated_analysis",
+    "review_limitations": []
+  },
+  "execution_trace": [
+    {
+      "sequence_number": 1,
+      "agent_name": "planner",
+      "task_id": null,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 10459,
+      "model_calls": 1,
+      "timestamp": "2026-12-17T14:02:30.448079Z"
+    },
+    {
+      "sequence_number": 2,
+      "agent_name": "supervisor",
+      "task_id": 1,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 9490,
+      "model_calls": 2,
+      "timestamp": "2026-12-17T14:02:39.942083Z"
+    },
+    {
+      "sequence_number": 3,
+      "agent_name": "analyst",
+      "task_id": 1,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 10154,
+      "model_calls": 3,
+      "timestamp": "2026-12-17T14:02:50.100149Z"
+    },
+    {
+      "sequence_number": 4,
+      "agent_name": "supervisor",
+      "task_id": 1,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 7076,
+      "model_calls": 4,
+      "timestamp": "2026-12-17T14:02:57.178312Z"
+    },
+    {
+      "sequence_number": 5,
+      "agent_name": "verification",
+      "task_id": 1,
+      "event_type": "task_accepted",
+      "status": "completed",
+      "duration_ms": 15333,
+      "model_calls": 5,
+      "timestamp": "2026-12-17T14:03:12.514528Z"
+    },
+    {
+      "sequence_number": 6,
+      "agent_name": "supervisor",
+      "task_id": null,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 6704,
+      "model_calls": 6,
+      "timestamp": "2026-12-17T14:03:19.220011Z"
+    },
+    {
+      "sequence_number": 7,
+      "agent_name": "report",
+      "task_id": null,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 27275,
+      "model_calls": 7,
+      "timestamp": "2026-12-17T14:03:46.497327Z"
+    },
+    {
+      "sequence_number": 8,
+      "agent_name": "finalizer",
+      "task_id": null,
+      "event_type": "workflow_completed",
+      "status": "completed",
+      "duration_ms": 0,
+      "model_calls": 7,
+      "timestamp": "2026-12-17T14:03:46.498407Z"
+    }
+  ],
+  "steps_executed": 8,
+  "model_calls": 7,
+  "revisions_performed": 0,
+  "duration_ms": 86518
+}
+```
+
+</details>
+
+<details><summary>2-task supervised response · Comparison of REST APIs and WebSockets for Real-Time AI Applications</summary>
+
+```json
+{
+  "execution_id": "992981f5-2e01-4531-b44a-2a5b2588b1ac",
+  "objective": "Compare REST APIs and WebSockets for real-time AI applications in exactly two tasks, one for each protocol.",
+  "status": "completed",
+  "plan": {
+    "objective": "Compare REST APIs and WebSockets for real-time AI applications in exactly two tasks, one for each protocol.",
+    "tasks": [
+      {
+        "task_id": 1,
+        "title": "Analyze REST API characteristics for real-time AI applications",
+        "instruction": "Identify key features of REST APIs that impact real-time AI application performance, including latency, state management, and request-response patterns.",
+        "completion_criteria": "List at least three specific characteristics with concrete examples relevant to real-time AI use cases."
+      },
+      {
+        "task_id": 2,
+        "title": "Analyze WebSocket characteristics for real-time AI applications",
+        "instruction": "Identify key features of WebSockets that impact real-time AI application performance, including latency, state management, and bidirectional communication patterns.",
+        "completion_criteria": "List at least three specific characteristics with concrete examples relevant to real-time AI use cases."
+      }
+    ]
+  },
+  "findings": [
+    {
+      "task_id": 1,
+      "summary": "This task requires analyzing REST API characteristics for real-time AI applications, focusing on latency, state management, and request-response patterns. The analysis must identify at least three specific characteristics with concrete examples relevant to real-time AI use cases.",
+      "key_points": [
+        "REST APIs typically have higher latency for real-time AI due to sequential request-response cycles, which can delay AI model inference results.",
+        "State management in REST is client-server based, requiring each request to carry full context, which increases overhead for stateful AI applications.",
+        "REST's request-response pattern is synchronous, meaning AI applications must wait for each response before proceeding, limiting real-time responsiveness."
+      ],
+      "criteria_met": true,
+      "title": "Analyze REST API characteristics for real-time AI applications",
+      "model": "qwen3:4b",
+      "duration_ms": 16919,
+      "basis": "model_generated_analysis"
+    },
+    {
+      "task_id": 2,
+      "summary": "This task requires identifying key WebSocket features that affect real-time AI application performance, focusing on latency, state management, and bidirectional communication patterns with concrete examples.",
+      "key_points": [
+        "Low-latency communication enables immediate AI model responses (e.g., real-time chatbots with minimal delay)",
+        "State persistence allows continuous AI session tracking without re-authentication (e.g., maintaining conversation context across multiple messages)",
+        "Bidirectional data flow supports real-time AI feedback loops (e.g., streaming model predictions and user reactions for adaptive AI behavior)"
+      ],
+      "criteria_met": true,
+      "title": "Analyze WebSocket characteristics for real-time AI applications",
+      "model": "qwen3:4b",
+      "duration_ms": 14058,
+      "basis": "model_generated_analysis"
+    }
+  ],
+  "verification_results": [
+    {
+      "task_id": 1,
+      "verdict": "accepted",
+      "criteria_results": [
+        {
+          "assessment": "Alignment",
+          "met": true
+        },
+        {
+          "assessment": "Completeness",
+          "met": true
+        },
+        {
+          "assessment": "Internal consistency",
+          "met": true
+        }
+      ],
+      "issues": [],
+      "revision_instruction": null,
+      "limitations": []
+    },
+    {
+      "task_id": 2,
+      "verdict": "accepted",
+      "criteria_results": [
+        {
+          "assessment": "alignment",
+          "met": true
+        },
+        {
+          "assessment": "completeness",
+          "met": true
+        },
+        {
+          "assessment": "internal_consistency",
+          "met": true
+        }
+      ],
+      "issues": [],
+      "revision_instruction": null,
+      "limitations": []
+    }
+  ],
+  "final_report": {
+    "title": "Comparison of REST APIs and WebSockets for Real-Time AI Applications",
+    "executive_summary": "This analysis compares REST APIs and WebSockets for real-time AI applications across two specific tasks. Each protocol was evaluated for latency, state management, and request-response patterns with concrete examples relevant to real-time AI use cases.",
+    "sections": [
+      {
+        "heading": "Task 1: REST API Analysis for Real-Time AI Applications",
+        "content": "REST APIs exhibit higher latency for real-time AI applications due to sequential request-response cycles, which delay AI model inference results. State management in REST requires each request to carry full context, increasing overhead for stateful AI applications. The synchronous request-response pattern limits real-time responsiveness as AI applications must wait for each response before proceeding.",
+        "related_task_ids": [
+          1
+        ]
+      },
+      {
+        "heading": "Task 2: WebSocket Analysis for Real-Time AI Applications",
+        "content": "WebSockets provide low-latency communication enabling immediate AI model responses (e.g., real-time chatbots with minimal delay). State persistence allows continuous AI session tracking without re-authentication (e.g., maintaining conversation context across multiple messages). Bidirectional data flow supports real-time AI feedback loops (e.g., streaming model predictions and user reactions for adaptive AI behavior).",
+        "related_task_ids": [
+          2
+        ]
+      }
+    ],
+    "key_findings": [
+      "REST APIs have higher latency for real-time AI due to sequential request-response cycles",
+      "REST requires full context in each request, increasing overhead for stateful AI applications",
+      "REST's synchronous pattern limits real-time responsiveness",
+      "WebSockets enable low-latency communication for immediate AI responses",
+      "WebSockets maintain state persistence for continuous session tracking",
+      "WebSockets support bidirectional data flow for real-time AI feedback loops"
+    ],
+    "conclusion": "REST APIs are less suitable for real-time AI applications due to higher latency and synchronous request-response patterns, while WebSockets are better suited for real-time AI applications due to low-latency communication, state persistence, and bidirectional data flow.",
+    "limitations": [
+      "The analysis is based on model-generated findings without empirical validation",
+      "Real-world performance may vary based on specific implementation details and infrastructure",
+      "Assumptions about protocol behavior may not account for all edge cases in production environments"
+    ],
+    "basis": "model_generated_analysis",
+    "review_limitations": []
+  },
+  "execution_trace": [
+    {
+      "sequence_number": 1,
+      "agent_name": "planner",
+      "task_id": null,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 20816,
+      "model_calls": 1,
+      "timestamp": "2026-12-17T14:04:07.334631Z"
+    },
+    {
+      "sequence_number": 2,
+      "agent_name": "supervisor",
+      "task_id": 1,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 9698,
+      "model_calls": 2,
+      "timestamp": "2026-12-17T14:04:17.034725Z"
+    },
+    {
+      "sequence_number": 3,
+      "agent_name": "analyst",
+      "task_id": 1,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 16920,
+      "model_calls": 3,
+      "timestamp": "2026-12-17T14:04:33.956599Z"
+    },
+    {
+      "sequence_number": 4,
+      "agent_name": "supervisor",
+      "task_id": 1,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 3631,
+      "model_calls": 4,
+      "timestamp": "2026-12-17T14:04:37.589471Z"
+    },
+    {
+      "sequence_number": 5,
+      "agent_name": "verification",
+      "task_id": 1,
+      "event_type": "task_accepted",
+      "status": "completed",
+      "duration_ms": 16399,
+      "model_calls": 5,
+      "timestamp": "2026-12-17T14:04:53.990725Z"
+    },
+    {
+      "sequence_number": 6,
+      "agent_name": "supervisor",
+      "task_id": 2,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 6744,
+      "model_calls": 6,
+      "timestamp": "2026-12-17T14:05:00.736922Z"
+    },
+    {
+      "sequence_number": 7,
+      "agent_name": "analyst",
+      "task_id": 2,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 14058,
+      "model_calls": 7,
+      "timestamp": "2026-12-17T14:05:14.796813Z"
+    },
+    {
+      "sequence_number": 8,
+      "agent_name": "supervisor",
+      "task_id": 2,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 7388,
+      "model_calls": 8,
+      "timestamp": "2026-12-17T14:05:22.186062Z"
+    },
+    {
+      "sequence_number": 9,
+      "agent_name": "verification",
+      "task_id": 2,
+      "event_type": "task_accepted",
+      "status": "completed",
+      "duration_ms": 17128,
+      "model_calls": 9,
+      "timestamp": "2026-12-17T14:05:39.316506Z"
+    },
+    {
+      "sequence_number": 10,
+      "agent_name": "supervisor",
+      "task_id": null,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 9629,
+      "model_calls": 10,
+      "timestamp": "2026-12-17T14:05:48.946649Z"
+    },
+    {
+      "sequence_number": 11,
+      "agent_name": "report",
+      "task_id": null,
+      "event_type": "agent_completed",
+      "status": "completed",
+      "duration_ms": 60571,
+      "model_calls": 11,
+      "timestamp": "2026-12-17T14:06:49.520344Z"
+    },
+    {
+      "sequence_number": 12,
+      "agent_name": "finalizer",
+      "task_id": null,
+      "event_type": "workflow_completed",
+      "status": "completed",
+      "duration_ms": 0,
+      "model_calls": 11,
+      "timestamp": "2026-12-17T14:06:49.521428Z"
+    }
+  ],
+  "steps_executed": 12,
+  "model_calls": 11,
+  "revisions_performed": 0,
+  "duration_ms": 183015
+}
+```
+
+</details>
+
+## Remaining limits
+
+Model-based agreement can preserve a shared factual mistake. A report has task references and uncertainty labels, but no external evidence or calibrated confidence. Runs and traces are in memory. Failure returns a correlated error and metadata logs. Several requests can contend for the same local model. Client disconnects alone do not guarantee immediate inference cancellation. Phase 4 requires a design for access boundaries, durable trace storage, and recovery without duplicating model calls.
+
+---
+
 # Phase 02 · Multi-agent intelligence · 0.2.0
 
 ## Stabilization before Phase 3

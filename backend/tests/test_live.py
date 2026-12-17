@@ -5,6 +5,7 @@ import pytest
 
 from app.main import create_app
 from app.schemas.workflow import WorkflowRunResponse
+from app.schemas.supervised import SupervisedResponse
 
 
 @pytest.mark.live
@@ -43,3 +44,21 @@ async def test_live_workflow_one_task():
     assert str(run.execution_id) == response.headers["X-Request-ID"]
     assert [task.task_id for task in run.plan.tasks] == [finding.task_id for finding in run.findings] == [1]
     assert run.findings[0].criteria_met and run.model_calls == 2 and run.steps_executed == 3
+
+
+@pytest.mark.live
+@pytest.mark.anyio
+async def test_live_supervised_workflow():
+    app = create_app()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post("/api/v1/workflows/supervised/run", json={
+                "objective": "Explain why structured outputs are useful in AI systems.", "max_tasks": 1,
+            })
+    assert response.status_code == 200, response.text
+    run = SupervisedResponse.model_validate_json(response.content)
+    assert run.execution_id == UUID(response.headers["X-Request-ID"])
+    assert [t.task_id for t in run.plan.tasks] == [f.task_id for f in run.findings] == [1]
+    assert run.verification_results[-1].verdict == "accepted"
+    assert run.model_calls == 7 + 4 * run.revisions_performed
+    assert run.steps_executed == len(run.execution_trace) == run.model_calls + 1

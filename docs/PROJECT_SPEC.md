@@ -8,6 +8,8 @@ Help a user investigate a complex question using coordinated specialist agents. 
 
 ## User journeys
 
+**Implemented in 0.3.0.** A user can request a supervised run that dynamically routes analysis and review, revises within a fixed allowance and returns an accepted report with execution metadata. All findings are local model-generated analysis.
+
 **Implemented in 0.2.0.** A local user submits a bounded research objective. A planner produces an ordered plan and an analyst returns one model-generated finding for each task. The response includes measured calls, steps and duration.
 
 **Implemented in 0.1.0.** A local developer checks liveness, checks whether the configured model is installed, submits one objective and receives a completed run or a traceable error. The developer can replace the provider in a test and reproduce the API without running inference.

@@ -74,6 +74,67 @@ Both agents take a ModelProvider through their constructors. The adapter can imp
 
 Before each analyst call, the graph checks that the recorded findings form the exact processed prefix and enough calls and steps remain for the rest. Finalization checks exact coverage and completion flags. A true flag is the model's assessment. Independent evidence verification belongs to a later phase.
 
+## Supervised workflow · 0.3.0
+
+Each request owns one in-memory run and a sequential LangGraph. A node completes before the next node sees its state. The planner establishes the task IDs. The supervisor receives a bounded list of eligible action/ID pairs and titles. Its decision is schema-checked and matched against the current list; the destination node checks again. Registered graph edges define the complete dispatch table.
+
+```mermaid
+flowchart LR
+    Start --> Planner --> Supervisor
+    Supervisor --> Analyze --> Supervisor
+    Supervisor --> Verify --> Supervisor
+    Supervisor --> Revise --> Supervisor
+    Supervisor --> Report --> Finalize --> End
+```
+
+### Task lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> analyzed: analyze_task
+    analyzed --> accepted: accepted verdict
+    analyzed --> revision_required: revision_required verdict
+    revision_required --> analyzed: authorized revise_task
+    accepted --> [*]
+```
+
+A pending task may be selected in any order. A task with a finding awaits review. Acceptance requires met criteria, no outstanding issues and a null revision instruction. Rejection requires an issue and a nonblank instruction. A completed report requires the latest accepted finding for every original task, valid review history, and exact call and step counts.
+
+The supervised service logs `supervised.started` followed by `supervised.finished` or `supervised.failed`. These events carry the execution ID, status, elapsed milliseconds, dispatched call count and step count. Failures add a safe error code, including `cancelled` for caller cancellation.
+
+Report generation measures the serialized prompt and schema together. It first includes the full objective, task IDs, titles, summaries, key points and deduplicated limitations from accepted reviews. Under pressure it reduces summary length and the number of key points per task. The smallest representation retains the full objective, every task ID and title, each first key point and every accepted-review limitation. If that exceeds the configured character budget, the service returns `workflow_context_exceeded` before report dispatch. The response retains full accepted findings and review limitations.
+
+
+### Agent communication
+
+```mermaid
+flowchart TB
+    Planner -->|validated plan| State[Per-execution state]
+    State -->|eligible actions and task titles| Supervisor
+    Supervisor -->|validated selection| State
+    State -->|one task and optional feedback| Analyst
+    Analyst -->|finding| State
+    State -->|task and current finding| Reviewer
+    Reviewer -->|verdict and feedback| State
+    State -->|accepted findings and limitations| Reporter
+    Reporter -->|validated report| State
+```
+
+### Revision loop
+
+```mermaid
+flowchart LR
+    Review -->|changes requested| Allowance{Revision available?}
+    Allowance -->|yes| Supervisor --> Revise --> Reroute[Supervisor] --> Review
+    Allowance -->|no| Failure[Correlated domain error]
+    Review -->|accepted| Eligible[Other tasks or report]
+```
+
+A revision uses the original task, previous finding and verifier feedback. The analyst can change the finding while the application preserves its ID and counts the revision. Successful runs retain rejected reviews alongside the later acceptance. An unresolved terminal rejection emits trace metadata and returns a domain error. Public errors contain no review text.
+
+The service records one bounded event per executed node, including failed nodes in logs. A supervisor's event identifies its selected task. The next event shows which agent executed. Finalization is deterministic and costs one step and zero model calls. Elapsed times use a monotonic clock. The graph runs with external tracing disabled. HTTP disconnects do not guarantee immediate cancellation of in-flight inference.
+
 ## Future routing
 
 A supervisor can choose the next node using explicit workflow state. Each node can depend on the same provider interface. Branching, retries and a durable event stream need their own design and acceptance tests. The current execution ID supplies a starting point for correlating future step events.
