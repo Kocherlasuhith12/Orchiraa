@@ -22,6 +22,47 @@ class ProviderTimeout(AppError):
     message = "The model provider exceeded the time limit."
 
 
+class PlanInvalid(AppError):
+    status_code = 502
+    code = "plan_invalid"
+    message = "The planner returned an invalid plan."
+
+
+class AnalystInvalid(AppError):
+    status_code = 502
+    code = "analyst_output_invalid"
+    message = "The analyst returned an invalid finding."
+
+
+class BudgetExceeded(AppError):
+    status_code = 422
+    code = "workflow_budget_exceeded"
+    message = "The requested workflow exceeds its execution budget."
+
+
+class ContextLimit(AppError):
+    status_code = 422
+    code = "workflow_context_exceeded"
+    message = "Required context exceeds the workflow input limit."
+
+
+class WorkflowTimeout(AppError):
+    status_code = 504
+    code = "workflow_timeout"
+    message = "The workflow exceeded its total deadline."
+
+
+class InvalidState(AppError):
+    code = "workflow_state_invalid"
+    message = "The workflow state failed consistency checks."
+
+
+class Incomplete(AppError):
+    status_code = 422
+    code = "workflow_incomplete"
+    message = "The analyst reported unmet completion criteria."
+
+
 class ProviderFailure(AppError):
     status_code = 502
     code = "provider_failure"

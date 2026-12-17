@@ -8,6 +8,8 @@ Help a user investigate a complex question using coordinated specialist agents. 
 
 ## User journeys
 
+**Implemented in 0.2.0.** A local user submits a bounded research objective. A planner produces an ordered plan and an analyst returns one model-generated finding for each task. The response includes measured calls, steps and duration.
+
 **Implemented in 0.1.0.** A local developer checks liveness, checks whether the configured model is installed, submits one objective and receives a completed run or a traceable error. The developer can replace the provider in a test and reproduce the API without running inference.
 
 **Research workflow target.** The orchestrator receives an objective. A planner decomposes it into tasks with dependencies. A supervisor assigns research tasks, a research agent requests approved sources through a registered tool agent, and an analysis agent converts the evidence into findings. A verification agent checks support and completion criteria. A report agent assembles the output. The user follows progress and approves controlled external actions when required.

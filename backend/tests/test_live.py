@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from app.main import create_app
+from app.schemas.workflow import WorkflowRunResponse
 
 
 @pytest.mark.live
@@ -25,3 +26,20 @@ async def test_live_ollama_run():
             assert UUID(run["execution_id"]).version == 4
             assert run["output"].strip() and run["model"].strip()
             assert run["duration_ms"] >= 0
+
+
+@pytest.mark.live
+@pytest.mark.anyio
+async def test_live_workflow_one_task():
+    app = create_app()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://test") as client:
+            response = await client.post("/api/v1/workflows/run", json={
+                "objective": "Explain the purpose of AI agents in one task.", "max_tasks": 1,
+            })
+    assert response.status_code == 200, response.text
+    run = WorkflowRunResponse.model_validate_json(response.content)
+    assert str(run.execution_id) == response.headers["X-Request-ID"]
+    assert [task.task_id for task in run.plan.tasks] == [finding.task_id for finding in run.findings] == [1]
+    assert run.findings[0].criteria_met and run.model_calls == 2 and run.steps_executed == 3

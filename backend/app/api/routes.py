@@ -5,7 +5,9 @@ from fastapi import APIRouter, Depends, Request
 from app.core.errors import ProviderFailure, ProviderTimeout, ProviderUnavailable
 from app.providers.base import ModelProvider
 from app.schemas.api import ErrorResponse, Health, RunRequest, RunResponse, SystemStatus
+from app.schemas.workflow import WorkflowRunRequest, WorkflowRunResponse
 from app.services.execution import ExecutionService
+from app.services.workflow import WorkflowService
 
 router = APIRouter()
 
@@ -19,6 +21,10 @@ Provider = Annotated[ModelProvider, Depends(get_provider)]
 
 async def get_service(provider: Provider) -> ExecutionService:
     return ExecutionService(provider)
+
+
+async def get_workflow_service(request: Request, provider: Provider) -> WorkflowService:
+    return WorkflowService(provider, request.app.state.settings)
 
 
 @router.get("/health")
@@ -48,3 +54,12 @@ async def system_status(request: Request, provider: Provider) -> SystemStatus:
 async def run_agent(body: RunRequest, request: Request,
                     service: Annotated[ExecutionService, Depends(get_service)]) -> RunResponse:
     return await service.run(body.objective, request.state.request_id)
+
+
+@router.post("/api/v1/workflows/run", responses={
+    code: {"model": ErrorResponse} for code in (400, 408, 413, 415, 422, 500, 502, 503, 504)
+})
+async def run_workflow(body: WorkflowRunRequest, request: Request,
+                       service: Annotated[WorkflowService, Depends(get_workflow_service)]) -> WorkflowRunResponse:
+    """Run a bounded sequential plan. Findings are model-generated analysis."""
+    return await service.run(body, request.state.request_id)

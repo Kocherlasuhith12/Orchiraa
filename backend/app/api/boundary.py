@@ -45,7 +45,10 @@ def register_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
-        return error_response(422, "invalid_request", "Supply a JSON object with one objective of 1 to 8000 characters.", request.state.request_id)
+        message = "Supply a JSON object with one objective of 1 to 8000 characters."
+        if request.url.path == "/api/v1/workflows/run":
+            message = "Supply an objective of 1 to 8000 characters and optionally a positive integer max_tasks."
+        return error_response(422, "invalid_request", message, request.state.request_id)
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> JSONResponse:

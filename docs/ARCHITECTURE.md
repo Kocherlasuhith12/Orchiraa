@@ -22,7 +22,7 @@ flowchart LR
 3. **Validation** · FastAPI binds the JSON object to `RunRequest`. Pydantic trims whitespace, requires a genuine string with 1–8000 characters and rejects unknown fields. Failure ends the request before inference. FastAPI also publishes the typed contract in OpenAPI and validates typed responses.
 4. **Dependency injection** · The route declares that it needs an `ExecutionService` with `Depends(get_service)`. FastAPI resolves the service's provider dependency from application state. The service receives it through its constructor. Tests can change that binding independently of routing or service code.
 5. **Execution** · The service starts a monotonic timer and awaits `provider.generate(objective)`. The protocol in `providers/base.py` defines generation and model availability. Any implementation with those operations and types can satisfy the contract. The service uses the generated text and reported model to build the response.
-6. **Provider I/O** · The adapter posts one user message to Ollama with streaming disabled and an operator-configured token budget (default 1024). Auto thinking mode delegates to the installed model. HTTPX yields control while Ollama computes. The adapter validates final assistant content and maps it to the small `Generation` result. The status route separately lists model tags, which checks installation without loading weights. [Ollama chat](https://docs.ollama.com/api/chat) · [Ollama model list](https://docs.ollama.com/api/tags)
+6. **Provider I/O** · The adapter posts one user message to Ollama with streaming disabled and an operator-configured token budget (default 1024). On the single-agent endpoint, auto thinking mode delegates to the installed model. HTTPX yields control while Ollama computes. The adapter validates final assistant content and maps it to the small `Generation` result. The status route separately lists model tags, which checks installation without loading weights. [Ollama chat](https://docs.ollama.com/api/chat) · [Ollama model list](https://docs.ollama.com/api/tags)
 7. **Response** · The execution ID is also the request ID. Duration measures the service call in whole milliseconds, including provider I/O. The JSON request log measures a wider interval including upload and response handling. These measurements can differ.
 
 ## Follow a failed run
@@ -47,8 +47,35 @@ The adapter translates network errors and invalid replies into domain exceptions
 
 `test_service.py` supplies an async mock with the provider's interface. It checks the service in isolation. The API tests instead keep the real adapter and give HTTPX a `MockTransport`. A handler receives the actual outbound request and returns a controlled response or raises a network exception. This exercises serialization, validation and error mapping without model weights. One test supplies known clock readings to verify the units of elapsed time. The marked live test exercises real application lifespan and the actual provider, with no output fixture.
 
-## Path to multiple agents
+## Sequential workflow · 0.2.0
 
-A future planner can produce a typed plan and an analyst can consume one task from it. A supervisor can choose the next node using explicit workflow state. Each node can depend on the same provider interface. Branching, retries and a durable event stream need their own design and acceptance tests. The current execution ID supplies a starting point for correlating future step events.
+```mermaid
+flowchart LR
+    START --> P[Plan and validate]
+    P --> A[Check budgets and analyze one task]
+    A -->|Tasks remain| A
+    A -->|All processed| F[Check findings and finalize]
+    F --> END
+```
+
+A **node** is an async function that reads the current state and returns field updates. An **edge** chooses which function runs next. Here the conditional edge compares the task cursor with the plan length. One successful N-task run executes N+2 nodes and makes N+1 provider calls. START, END and routing decisions consume zero application steps. LangGraph also has a recursion limit as a final guard. [LangGraph graph API](https://docs.langchain.com/oss/python/langgraph/graph-api)
+
+| State fields | Writer | Meaning |
+| --- | --- | --- |
+| execution_id, objective, max_tasks, max_model_calls, max_steps | Service at initialization | Request identity, original input and fixed ceilings |
+| plan | Planner node | Typed plan with consecutive integer IDs starting at 1 |
+| task_results, current_task_index | Analyst node | Append one finding, advance one position |
+| model_calls, step_count | Node wrappers | Calls increment at dispatch, steps on node entry. A failed attempt stays counted in failure logs |
+| status | Service, then finalizer | Starts running. Completion requires a matching finding for every task |
+
+The service creates a fresh graph instance and state for each request. Its total deadline encloses compilation and execution. Each model node applies the provider deadline too. Failure or cancellation of the service coroutine stops dispatch. Losing the client connection alone does not guarantee that Uvicorn will cancel an in-flight model call. JSON events carry IDs, timing and counters. Local trace suppression prevents the graph SDK from exporting prompts through ambient tracing configuration.
+
+Both agents take a ModelProvider through their constructors. The adapter can implement an optional structured method to pass a JSON schema to Ollama. Other providers receive a bounded schema in the prompt. Each agent independently validates the returned raw JSON. The planner checks the original objective and effective task cap. The analyst receives one task plus as many recent summaries as fit, newest first. Required input that cannot fit fails before dispatch. Only the application attaches the served model, title, elapsed time and correlation ID. [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
+
+Before each analyst call, the graph checks that the recorded findings form the exact processed prefix and enough calls and steps remain for the rest. Finalization checks exact coverage and completion flags. A true flag is the model's assessment. Independent evidence verification belongs to a later phase.
+
+## Future routing
+
+A supervisor can choose the next node using explicit workflow state. Each node can depend on the same provider interface. Branching, retries and a durable event stream need their own design and acceptance tests. The current execution ID supplies a starting point for correlating future step events.
 
 Read the implementation in order: schemas/api.py, api/routes.py, services/execution.py, providers/base.py, providers/ollama.py, then api/boundary.py. All paths in this sequence are under backend/app.

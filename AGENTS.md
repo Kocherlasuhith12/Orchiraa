@@ -1,6 +1,6 @@
 # Working on Orchiraa
 
-Orchiraa turns a research objective into a traceable collaboration between specialized agents. Version 0.1.0 establishes the single-agent execution boundary. Use the roadmap and the owner's current phase to determine scope.
+Orchiraa turns a research objective into a traceable collaboration between specialized agents. Version 0.2.0 adds a sequential LangGraph planner and analyst alongside the single-agent endpoint. Use the roadmap and the owner's current phase to determine scope.
 
 ## Ownership
 

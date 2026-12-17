@@ -2,7 +2,7 @@
 
 **Multiple Agents. One Intelligence.**
 
-Orchiraa is an AI engineering portfolio project for orchestrating research and analysis. Version **0.1.0 · Phase 01** delivers the first runnable slice. Submit an objective to a typed HTTP endpoint, execute it against a local Ollama model and receive the generated text, serving model, execution ID and measured duration.
+Orchiraa is an AI engineering portfolio project for orchestrating research and analysis. Version **0.2.0 · Multi-agent intelligence** adds a sequential planner and analyst workflow. Submit an objective to receive an ordered plan, one finding per task and measured execution metadata. The single-agent endpoint remains available.
 
 ## Start from the folder open in Antigravity
 
@@ -34,6 +34,15 @@ Invoke-RestMethod "$api/api/v1/agents/run" -Method Post -ContentType 'applicatio
 
 The first model call may spend time loading weights. If status shows `missing`, compare the configured tag with the installed list. If it shows `unavailable`, start Ollama and check its loopback port. A missing model setting fails application startup. Restart the backend after editing configuration.
 
+## Run the sequential workflow
+
+```powershell
+$body = @{ objective = 'Explain the purpose of AI agents.'; max_tasks = 1 } | ConvertTo-Json
+Invoke-RestMethod "$api/api/v1/workflows/run" -Method Post -ContentType 'application/json' -Body $body | ConvertTo-Json -Depth 10
+```
+
+The planner proposes tasks. The analyst handles them in order. A deterministic finalizer checks the recorded work before returning a completed response. Findings draw on model knowledge. [Workflow walkthrough](docs/ARCHITECTURE.md) · [Live results](docs/PROGRESS.md)
+
 ## Configuration
 
 Process environment variables take precedence over root `.env`. Copy the example before the first start. Phase 1.1 filters dotenv entries by the `ORCHIRAA_` prefix. You can keep other applications' settings in the same file. Orchiraa validates its own entries at startup, including unknown prefixed keys in that file.
@@ -50,11 +59,22 @@ Process environment variables take precedence over root `.env`. Copy the example
 | ORCHIRAA_MAX_BODY_BYTES | 32768 | Raw byte cap, configurable from 64 through 1048576 |
 | ORCHIRAA_CORS_ORIGINS | [] | JSON list of exact browser origins, e.g. ["http://localhost:3000"] |
 
+| Workflow variable | Default | Limits |
+| --- | --- | --- |
+| ORCHIRAA_WORKFLOW_MAX_TASKS | 5 | 1–16 tasks per plan |
+| ORCHIRAA_WORKFLOW_MAX_MODEL_CALLS | 6 | 2–17 attempts per workflow |
+| ORCHIRAA_WORKFLOW_TIMEOUT_SECONDS | 300 | Positive, through 1800 seconds, includes all nodes |
+| ORCHIRAA_WORKFLOW_MAX_CONTEXT_CHARS | 12000 | 2048–32000 characters per model input, including schema |
+
+The caller can lower the task cap. The server reserves one call for planning and reduces the effective task cap to the remaining call budget. The step ceiling is that effective cap plus two. The provider deadline still applies per call. In auto mode the single-agent route uses the model default. Structured Ollama calls request thinking off to preserve the budget for JSON. Explicit on enables it.
+
 ## Verification
 
-Ollama 0.40.22 reports `qwen3:4b` with a thinking default of true and advertised values of `[true]`. Auto preserves that behavior. Use an explicit mode only on a model that supports the desired setting. A token budget can expire before a thinking model produces its final answer. Orchiraa returns a sanitized 502 for empty final content. [Ollama thinking controls](https://docs.ollama.com/capabilities/thinking)
+Ollama 0.40.22 reports `qwen3:4b` with a thinking default of true and advertised values of `[true]`. Auto preserves that behavior for plain-text single-agent execution. Use an explicit mode only on a model that supports the desired setting. A token budget can expire before a thinking model produces its final answer. Orchiraa returns a sanitized 502 for empty final content. [Ollama thinking controls](https://docs.ollama.com/capabilities/thinking)
 
 Run from the root. The default suite exercises real routes and the Ollama adapter with in-memory HTTP responses. The opt-in suite exercises the configured live model and fails if it cannot complete a generation.
+
+Phase 2 passed 78 offline tests with two live skips and passed all 80 tests with live generation enabled. Real one-, two- and three-task workflows completed on qwen3:4b in 19.553, 54.741 and 84.111 seconds. [Exact outputs and verification record](docs/PROGRESS.md)
 
 Phase 1.1 passed 47 offline tests, with the live test skipped. Three live HTTP requests returned nonempty answers from `qwen3:4b`. The second ended mid-sentence. After an initial 502, the opt-in test passed with a larger budget, and the final full suite passed all 48 tests at the original defaults. Full outputs, timings and diagnostics are in the [verification record](docs/PROGRESS.md).
 
@@ -74,9 +94,11 @@ Phase 1.1 passed 47 offline tests, with the live test skipped. Three live HTTP r
 | HTTPX | 0.28.1 | Async provider client and in-memory test transport |
 | Uvicorn | 0.58.0 | Local ASGI server |
 | Pytest / AnyIO | 9.2.0 / 4.16.0 | Test discovery and async test execution |
+| LangGraph | 1.3.4 | Typed state, async nodes and conditional routing |
+| LangSmith SDK | 0.17.0 | Local context manager to disable graph tracing, including when enabled in the environment |
 | Ollama | 0.40.22 | Separate local model server |
 
-Declared ranges and the test extra live in [pyproject.toml](backend/pyproject.toml). The [Windows Python 3.11 snapshot](backend/requirements-win-py311.lock) pins resolved runtime and test packages. Setuptools builds the editable project. The frontend and graph engine have reserved directories.
+Declared ranges and the test extra live in [pyproject.toml](backend/pyproject.toml). The [Windows Python 3.11 snapshot](backend/requirements-win-py311.lock) pins resolved runtime and test packages. Setuptools builds the editable project. The frontend directory remains reserved.
 
 ## Project guide
 

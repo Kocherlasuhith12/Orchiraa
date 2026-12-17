@@ -53,6 +53,12 @@ class OllamaProvider:
         return response
 
     async def generate(self, objective: str) -> Generation:
+        return await self._chat(objective)
+
+    async def generate_structured(self, prompt: str, schema: dict) -> Generation:
+        return await self._chat(prompt, schema)
+
+    async def _chat(self, objective: str, schema: dict | None = None) -> Generation:
         payload = {
             "model": self.settings.model,
             "messages": [{"role": "user", "content": objective}],
@@ -60,6 +66,10 @@ class OllamaProvider:
             "options": {"num_predict": self.settings.max_generation_tokens},
         }
         if self.settings.thinking_mode != "auto":
+            payload["think"] = self.settings.thinking_mode == "on"
+        if schema is not None:
+            payload["format"] = schema
+            # Keep the generation budget available for constrained JSON.
             payload["think"] = self.settings.thinking_mode == "on"
         response = await self._request("POST", "/api/chat", payload)
         try:

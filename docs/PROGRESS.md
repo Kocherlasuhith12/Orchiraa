@@ -1,3 +1,235 @@
+# Phase 02 · Multi-agent intelligence · 0.2.0
+
+## Stabilization before Phase 3
+
+Reproduced 78 offline passes with two live skips and two separate live passes in 41.97 s. The stabilized service adds route dependency injection, a full text-only provider fallback regression and a recursion ceiling regression. The offline result was 81 passed, two live skips, and pip check succeeded. Disconnecting the HTTP client can leave provider inference running until its deadline.
+
+## Baseline and verification
+
+Work began from clean commit d4a8e5d on main. The existing offline suite passed 47 tests with one live skip (0.70 s). The separate live single-agent test passed in 26.99 s against installed qwen3:4b. Configuration used Ollama, a 120-second provider deadline, 1024 generation tokens and auto thinking. Package integrity passed before and after the dependency change.
+
+The Phase 2 offline suite passed 78 tests, failed 0 and skipped two opt-in live tests in 2.81 s. Coverage includes strict plan and finding validation, context limits, budget and state guards, exact ordering and counts, failure telemetry, cancellation, concurrency, timeout and legacy routes. All pinned versions matched the installed environment. OpenAPI exposes all four endpoints.
+
+The complete suite with live Ollama enabled passed all 80 tests in 47.79 s (0 failed, 0 skipped). That run exercised both the original single-agent endpoint and a new one-task workflow through the real adapter.
+
+## Live workflow results
+
+Uvicorn served these POST requests over loopback TCP. The client validated each response schema, matched the execution ID to X-Request-ID, checked the original objective and exact ordered task IDs, and verified the model tag and counters. Times are application measurements and include waiting for local inference.
+
+| Tasks | HTTP | Execution ID | Calls | Steps | Total ms | Analyst ms in order |
+| ---: | ---: | --- | ---: | ---: | ---: | --- |
+| 1 | 200 | 9739feaa-fedb-4ac9-b12d-3f89b6921ac6 | 2 | 3 | 19553 | 12030 |
+| 2 | 200 | bbdad404-9450-43fc-8863-04cf86c3888f | 3 | 4 | 54741 | 18545, 17046 |
+| 3 | 200 | c2f77c5a-0496-4bf9-8c13-00b7f9bb7edf | 4 | 5 | 84111 | 20624, 16635, 19888 |
+
+The initial thinking-enabled one-task planner call returned 502 (execution 1f635c21-9b85-4047-9995-903ed167748a, 101831 ms). The two-task batch attempt that followed was interrupted to diagnose generation. Ollama's model-show endpoint reported thinking capability and default true. A direct constrained planner probe with a 24-token cap reproduced a length stop with zero final characters. With the same schema, explicit false and the normal 1024-token cap, Ollama returned a valid one-task plan in 91 generated tokens. That diagnostic establishes a failure mode; the first failed call's raw reply was not retained. The successful runs above used the final structured-call policy and the default resource limits.
+
+## Captured response examples
+
+Each JSON block is the actual response body. The plans and findings are model-generated. Latencies and identifiers come from the application.
+
+<details><summary>1-task workflow · complete JSON response</summary>
+
+```json
+{
+  "execution_id": "9739feaa-fedb-4ac9-b12d-3f89b6921ac6",
+  "status": "completed",
+  "objective": "Explain the purpose of AI agents in one task.",
+  "plan": {
+    "objective": "Explain the purpose of AI agents in one task.",
+    "tasks": [
+      {
+        "task_id": 1,
+        "title": "Define AI agents",
+        "instruction": "Identify the core definition of AI agents based on standard knowledge.",
+        "completion_criteria": "The definition is clear, concise, and matches widely accepted understanding of AI agents."
+      }
+    ]
+  },
+  "findings": [
+    {
+      "task_id": 1,
+      "summary": "AI agents are software systems that autonomously perform tasks by observing their environment and taking actions to achieve specific goals, using reasoning and decision-making capabilities to interact with the world effectively.",
+      "key_points": [
+        "Autonomous operation without human intervention",
+        "Perceive and respond to environmental changes",
+        "Goal-oriented behavior through reasoning",
+        "Ability to adapt and learn from interactions",
+        "Designed to solve problems in dynamic environments"
+      ],
+      "criteria_met": true,
+      "title": "Define AI agents",
+      "model": "qwen3:4b",
+      "duration_ms": 12030,
+      "basis": "model_generated_analysis"
+    }
+  ],
+  "steps_executed": 3,
+  "model_calls": 2,
+  "duration_ms": 19553
+}
+```
+
+</details>
+
+<details><summary>2-task workflow · complete JSON response</summary>
+
+```json
+{
+  "execution_id": "bbdad404-9450-43fc-8863-04cf86c3888f",
+  "status": "completed",
+  "objective": "Compare REST APIs and WebSockets in exactly two tasks: request-response and bidirectional communication.",
+  "plan": {
+    "objective": "Compare REST APIs and WebSockets in exactly two tasks: request-response and bidirectional communication.",
+    "tasks": [
+      {
+        "task_id": 1,
+        "title": "Compare request-response mechanism",
+        "instruction": "Explain how REST APIs handle request-response interactions versus how WebSockets manage bidirectional communication in real-time.",
+        "completion_criteria": "Provide a concise comparison highlighting key differences in request-response flow for REST and bidirectional data exchange for WebSockets."
+      },
+      {
+        "task_id": 2,
+        "title": "Analyze bidirectional communication capabilities",
+        "instruction": "Describe the bidirectional communication model in WebSockets and contrast it with REST's unidirectional nature, focusing on real-time updates and state management.",
+        "completion_criteria": "Detail how WebSockets enable real-time, two-way communication while REST relies on separate requests for each interaction, emphasizing state handling differences."
+      }
+    ]
+  },
+  "findings": [
+    {
+      "task_id": 1,
+      "summary": "This task asks for a comparison between REST API request-response interactions and WebSocket bidirectional communication, focusing on their mechanisms and flow differences.",
+      "key_points": [
+        "REST APIs use HTTP requests and responses for stateless, synchronous communication where each request requires a separate response cycle.",
+        "WebSockets establish a persistent connection for bidirectional, real-time communication, enabling continuous data exchange without new connection setup per message.",
+        "REST handles request-response via standard HTTP methods (GET, POST, etc.) with clear state boundaries per transaction.",
+        "WebSuses bidirectional data flow where both client and server can send messages independently without waiting for the other.",
+        "REST is stateless and typically uses a single connection per request, while WebSockets maintain a single persistent connection for multiple exchanges."
+      ],
+      "criteria_met": true,
+      "title": "Compare request-response mechanism",
+      "model": "qwen3:4b",
+      "duration_ms": 18545,
+      "basis": "model_generated_analysis"
+    },
+    {
+      "task_id": 2,
+      "summary": "This task requires analyzing how WebSockets enable bidirectional communication for real-time updates compared to REST's unidirectional request-response model, with emphasis on state management differences.",
+      "key_points": [
+        "WebSockets establish a persistent, full-duplex connection for real-time two-way data exchange",
+        "REST operates through stateless, separate HTTP requests and responses for each interaction",
+        "WebSuses stateful communication through the connection itself rather than request headers",
+        "REST requires client-initiated requests for each state change, leading to latency in real-time scenarios",
+        "WebSockets maintain session state through the established connection, reducing overhead for frequent interactions"
+      ],
+      "criteria_met": true,
+      "title": "Analyze bidirectional communication capabilities",
+      "model": "qwen3:4b",
+      "duration_ms": 17046,
+      "basis": "model_generated_analysis"
+    }
+  ],
+  "steps_executed": 4,
+  "model_calls": 3,
+  "duration_ms": 54741
+}
+```
+
+</details>
+
+<details><summary>3-task workflow · complete JSON response</summary>
+
+```json
+{
+  "execution_id": "c2f77c5a-0496-4bf9-8c13-00b7f9bb7edf",
+  "status": "completed",
+  "objective": "Compare Python and TypeScript for AI development in exactly three tasks: model training, backend integration, and frontend delivery.",
+  "plan": {
+    "objective": "Compare Python and TypeScript for AI development in exactly three tasks: model training, backend integration, and frontend delivery.",
+    "tasks": [
+      {
+        "task_id": 1,
+        "title": "Model Training Comparison",
+        "instruction": "Identify key differences in model training workflows between Python and TypeScript, focusing on framework support, data handling, and computational efficiency.",
+        "completion_criteria": "List at least three specific technical differences in model training where Python and TypeScript are used, with concrete examples of frameworks or libraries for each."
+      },
+      {
+        "task_id": 2,
+        "title": "Backend Integration Comparison",
+        "instruction": "Analyze backend integration requirements for AI services when using Python versus TypeScript, including API design, database interactions, and deployment considerations.",
+        "completion_criteria": "Provide a comparison table with two rows (Python and TypeScript) showing at least two backend-specific differences in implementation and deployment practices."
+      },
+      {
+        "task_id": 3,
+        "title": "Frontend Delivery Comparison",
+        "instruction": "Assess frontend delivery challenges and solutions when integrating AI models built with Python or TypeScript, emphasizing real-time data flow and user interface responsiveness.",
+        "completion_criteria": "Describe one concrete scenario where Python and TypeScript would lead to different frontend delivery experiences, including specific technical trade-offs."
+      }
+    ]
+  },
+  "findings": [
+    {
+      "task_id": 1,
+      "summary": "This task compares model training workflows between Python and TypeScript, focusing on framework support, data handling, and computational efficiency. The task requires identifying at least three specific technical differences with concrete examples.",
+      "key_points": [
+        "Python is the primary language for model training with frameworks like TensorFlow and PyTorch, while TypeScript is not used for model training due to its static typing and lack of native machine learning libraries.",
+        "Data handling in Python uses libraries such as NumPy and Pandas for structured data, whereas TypeScript lacks direct equivalents for large-scale data processing in model training workflows.",
+        "Computational efficiency in Python benefits from optimized libraries and integration with hardware accelerators (e.g., GPU via CUDA), but TypeScript does not have native support for such optimizations in model training contexts."
+      ],
+      "criteria_met": true,
+      "title": "Model Training Comparison",
+      "model": "qwen3:4b",
+      "duration_ms": 20624,
+      "basis": "model_generated_analysis"
+    },
+    {
+      "task_id": 2,
+      "summary": "Comparison of backend integration requirements for AI services between Python and TypeScript, focusing on API design, database interactions, and deployment considerations",
+      "key_points": [
+        "Python typically uses RESTful APIs with JSON payloads for backend integration, while TypeScript often employs GraphQL or custom API patterns for more complex data structures",
+        "Python's database integration commonly uses SQL databases with ORM frameworks like SQLAlchemy, whereas TypeScript prefers NoSQL databases with MongoDB or TypeORM for type-safe interactions",
+        "Python backend deployments often leverage containerization with Docker and cloud services like AWS, while TypeScript requires more complex build processes for deployment with tools like Webpack or Docker for full-stack integration"
+      ],
+      "criteria_met": true,
+      "title": "Backend Integration Comparison",
+      "model": "qwen3:4b",
+      "duration_ms": 16635,
+      "basis": "model_generated_analysis"
+    },
+    {
+      "task_id": 3,
+      "summary": "This task compares frontend delivery challenges when integrating AI models built with Python or TypeScript, focusing on real-time data flow and user interface responsiveness. It requires describing one concrete scenario where the two languages lead to different frontend experiences with specific technical trade-offs.",
+      "key_points": [
+        "Frontend delivery requires handling real-time data flow and user interface responsiveness",
+        "Python models typically require backend integration for frontend delivery (e.g., via REST APIs or WebSockets)",
+        "TypeScript can directly handle frontend interactions with AI models through client-side JavaScript frameworks",
+        "Real-time scenarios may favor TypeScript for direct client-side processing to avoid latency from backend intermediaries",
+        "Trade-offs include Python's robust backend support versus TypeScript's immediate client-side responsiveness"
+      ],
+      "criteria_met": true,
+      "title": "Frontend Delivery Comparison",
+      "model": "qwen3:4b",
+      "duration_ms": 19888,
+      "basis": "model_generated_analysis"
+    }
+  ],
+  "steps_executed": 5,
+  "model_calls": 4,
+  "duration_ms": 84111
+}
+```
+
+</details>
+
+## Handoff
+
+The workflow is local, stateless across HTTP requests, sequential and subject to per-run limits. Several concurrent users can still contend for one model. Findings can be weak even when the analyst reports that criteria are met. These three timings characterize this machine and these objectives. Phase 3 design can build on the state machine once it defines evidence provenance, verification and access boundaries.
+
+Implementation changes target the working tree on main. This phase includes no remote publication.
+
+---
+
 # Phase 1.1 stabilization · 2026-12-17
 
 Orchiraa 0.1.0 retained its three endpoints, single-agent service and provider contract. The independent review left live generation unverified. This handoff records a fresh run against the installed model.

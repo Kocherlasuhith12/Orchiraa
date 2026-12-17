@@ -1,5 +1,15 @@
 # Architecture decisions
 
+## 009 · Sequential LangGraph state for 0.2.0
+
+Compile one small graph per execution to isolate provider bindings, progress counters and failure telemetry. Plan once and visit the same analyst node for each task. Derive the step ceiling from the task cap. Check the entire remaining budget before analyst dispatch. A deterministic finalizer avoids an additional generation and can enforce exact ordered coverage.
+
+## 010 · Validate at both sides of generation
+
+Keep the original provider protocol. An optional structured method accepts a JSON schema, while text-only providers receive the schema as part of the prompt. Accept a single raw JSON document. Pydantic validates fields, types and lengths. Application checks bind the returned objective and task ID to the request. Prompt and schema share one character budget, and prior summaries are optional. Only final answer text is parsed.
+
+For constrained JSON in auto mode the Ollama adapter requests thinking off. Local tests found that a thinking-enabled call could spend its budget before emitting final JSON. Explicit on remains available. Single-agent auto behavior stays compatible. No automatic retries consume hidden calls. The LangSmith dependency is used locally to disable tracing during graph execution.
+
 ## 001 · A single request completes one execution
 
 FastAPI accepts a typed objective and awaits a service method. Its generated OpenAPI schema lets a future frontend use the same contract as the tests. An asynchronous endpoint can yield while Ollama computes. A queue would add durability and polling, along with another service to operate. Revisit when runs need to survive client disconnects.
@@ -30,6 +40,6 @@ Use pydantic-settings' prefix filtering before validating dotenv entries. This l
 
 ## 008 · Keep generation policy in operator configuration
 
-Send a validated token budget to the adapter. Retain the existing timeout for generation and status probes so existing installations keep their timing behavior. An explicit thinking mode sends a boolean only when selected. Auto omits the field, which preserves model-specific defaults and compatibility with models that lack this control. The installed Qwen tag advertises thinking enabled by default. Operators can inspect capabilities with Ollama's model-show endpoint. [Ollama thinking controls](https://docs.ollama.com/capabilities/thinking)
+Send a validated token budget to the adapter. Retain the existing timeout for generation and status probes so existing installations keep their timing behavior. An explicit thinking mode sends a boolean only when selected. For the original single-agent path, auto omits the field, which preserves model-specific defaults and compatibility with models that lack this control. The installed Qwen tag advertises thinking enabled by default. Operators can inspect capabilities with Ollama's model-show endpoint. [Ollama thinking controls](https://docs.ollama.com/capabilities/thinking)
 
 Only final content is eligible for the public response. An empty final or inline thinking delimiter fails the generation. This can reject an answer that quotes a literal delimiter. The service performs one provider call per objective, including when the model exhausts its token budget.

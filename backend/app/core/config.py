@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     upload_timeout_seconds: float = Field(default=10, gt=0, le=60)
     max_body_bytes: int = Field(default=32768, ge=64, le=1048576)
     cors_origins: list[str] = Field(default_factory=list)
+    workflow_max_tasks: int = Field(default=5, ge=1, le=16)
+    workflow_max_model_calls: int = Field(default=6, ge=2, le=17)
+    workflow_timeout_seconds: float = Field(default=300, gt=0, le=1800)
+    workflow_max_context_chars: int = Field(default=12000, ge=2048, le=32000)
 
     @field_validator("ollama_url")
     @classmethod

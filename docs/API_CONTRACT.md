@@ -1,4 +1,4 @@
-# HTTP API · 0.1.0
+# HTTP API · 0.2.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless.
 
@@ -7,7 +7,7 @@ Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; ma
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.1.0"}
+{"status":"ok","version":"0.2.0"}
 ```
 
 ## GET /api/v1/system/status
@@ -48,6 +48,70 @@ Send `application/json` with exactly one field. `objective` is a strict string, 
 The execution UUID equals the response's request ID. Output is the final assistant message text. Model is the serving tag in the provider reply. Duration is a nonnegative integer in milliseconds measured around generation. A repeat POST is a new execution. There is no idempotency key or lookup endpoint.
 
 Generation settings belong to the operator. Supplying a token cap, thinking mode or timeout in the public JSON request produces a 422. The adapter selects only `message.content` for output. Empty or whitespace-only final text, or inline Qwen thinking tags in that field, produce a sanitized 502 even when Ollama marks the response done. Separate thinking fields are discarded. The response schema contains no token counters.
+
+## POST /api/v1/workflows/run
+
+Send an objective (trimmed, 1–8000 characters) and optionally an integer max_tasks (1–16, within the configured server ceiling). Extra fields are rejected. A lower provider-call budget can further reduce the effective cap. The plan can contain fewer tasks than requested.
+
+```json
+{"objective":"Explain the purpose of AI agents in one task.","max_tasks":1}
+```
+
+A 200 response contains execution_id (also X-Request-ID), status, objective, plan, findings, steps_executed, model_calls and total duration_ms. The plan repeats the objective and contains tasks with task_id, title, instruction and completion_criteria. A finding carries task_id, title, summary, 1–5 key_points, criteria_met, basis, serving model and duration_ms. The basis is model_generated_analysis. A false completion assessment stops the workflow. Schema limits and required fields are available at /openapi.json. [Recorded responses](PROGRESS.md)
+
+Observed one-task response from the local model.
+
+```json
+{
+  "execution_id": "9739feaa-fedb-4ac9-b12d-3f89b6921ac6",
+  "status": "completed",
+  "objective": "Explain the purpose of AI agents in one task.",
+  "plan": {
+    "objective": "Explain the purpose of AI agents in one task.",
+    "tasks": [
+      {
+        "task_id": 1,
+        "title": "Define AI agents",
+        "instruction": "Identify the core definition of AI agents based on standard knowledge.",
+        "completion_criteria": "The definition is clear, concise, and matches widely accepted understanding of AI agents."
+      }
+    ]
+  },
+  "findings": [
+    {
+      "task_id": 1,
+      "summary": "AI agents are software systems that autonomously perform tasks by observing their environment and taking actions to achieve specific goals, using reasoning and decision-making capabilities to interact with the world effectively.",
+      "key_points": [
+        "Autonomous operation without human intervention",
+        "Perceive and respond to environmental changes",
+        "Goal-oriented behavior through reasoning",
+        "Ability to adapt and learn from interactions",
+        "Designed to solve problems in dynamic environments"
+      ],
+      "criteria_met": true,
+      "title": "Define AI agents",
+      "model": "qwen3:4b",
+      "duration_ms": 12030,
+      "basis": "model_generated_analysis"
+    }
+  ],
+  "steps_executed": 3,
+  "model_calls": 2,
+  "duration_ms": 19553
+}
+```
+
+| HTTP | Workflow error code | Meaning |
+| --- | --- | --- |
+| 422 | workflow_budget_exceeded | Request exceeds the server cap or remaining budget cannot cover dispatch |
+| 422 | workflow_context_exceeded | Required prompt and schema exceed the input character cap |
+| 422 | workflow_incomplete | Analyst reports unmet criteria |
+| 502 | plan_invalid | Invalid plan JSON, schema, ordering, objective or effective task count |
+| 502 | analyst_output_invalid | Invalid finding JSON, schema or assigned ID |
+| 504 | workflow_timeout | Total workflow deadline expired |
+| 500 | workflow_state_invalid | Inconsistent state, counters or coverage |
+
+All workflow failures use the existing correlated error envelope. Provider errors retain their existing codes, including provider_timeout for a single slow call.
 
 ## Errors
 
