@@ -1,5 +1,6 @@
 import asyncio
 import re
+from datetime import datetime, timezone
 from time import monotonic
 from typing import TypedDict
 
@@ -88,7 +89,11 @@ class ResearchWorkflow:
     def inputs(self):
         records = {i: {"source": r.source_type, "title": r.source_title, "excerpt": r.excerpt}
                    for i, r in self.executor.evidence.items() if r.task_id == self.task.task_id}
-        return {"objective": self.request.objective, "task": self.task.model_dump(), "evidence": records}
+        # Models otherwise judge retrieved dates against their training cutoff.
+        data = {"current_utc_date": datetime.now(timezone.utc).date().isoformat(),
+                "task": self.task.model_dump(), "evidence": records}
+        # With several tasks, the whole objective makes agents judge one task by the others' criteria.
+        return data if len(self.plan.tasks) > 1 else {"objective": self.request.objective} | data
 
     async def synthesis(self):
         data = self.inputs()

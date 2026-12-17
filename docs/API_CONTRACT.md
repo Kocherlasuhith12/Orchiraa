@@ -173,7 +173,7 @@ The HTTP server can reject invalid network traffic before the application receiv
 | --- | --- | --- |
 | calculator | expression, up to 160 characters: decimal numbers, spaces, parentheses and + - * / % ** | Bounded numeric result and expression |
 | datetime | timezone (default UTC), format (iso or date) | Actual timestamp or local date |
-| wikipedia_search | query, limit (1–3, default 1) | Title, canonical page-ID link and excerpt |
+| wikipedia_search | query, limit (1–3, default 1) | Title, canonical page-ID link and the start of the article introduction |
 | web_search | Same search schema | Actual provider title, URL and snippet when configured |
 
 `POST /api/v1/workflows/research/run` accepts `{"objective":"Use the calculator to multiply 17 by 23.","max_tasks":1}`. The response carries execution_id, status, objective, plan, research_findings, evidence, analysis_findings, verification_results, final_report, tool_execution_trace, agent_execution_trace, model_calls, tool_calls, steps_executed and duration_ms. Each report section cites evidence_ids. The server resolves those IDs into the report's sources. OpenAPI at /openapi.json gives the complete property types. The execution ID matches X-Request-ID.

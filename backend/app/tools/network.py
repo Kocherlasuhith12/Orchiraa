@@ -16,7 +16,8 @@ from app.tools.registry import Calculation, CalculationResult, Clock, ClockResul
 class WikiHit(BaseModel):
     pageid: int = Field(gt=0, strict=True)
     title: str
-    snippet: str
+    index: int
+    extract: str = ""
 
 
 class BraveHit(BaseModel):
@@ -81,7 +82,8 @@ class BraveSearch:
         self.timeout = timeout
 
     async def search(self, args):
-        data = await retrieve("brave", {"q": args.query, "count": args.limit}, self.timeout,
+        # Unfiltered replies add news, videos and infoboxes that can exceed the byte cap.
+        data = await retrieve("brave", {"q": args.query, "count": args.limit, "result_filter": "web"}, self.timeout,
                               {"X-Subscription-Token": self.key.get_secret_value()})
         sources = []
         for row in data["web"]["results"][:args.limit]:
@@ -97,14 +99,15 @@ def registry(settings):
     provider: SearchProvider = BraveSearch(settings.brave_api_key, timeout)
 
     async def wikipedia(args):
-        data = await retrieve("wikipedia", {"action": "query", "list": "search", "srsearch": args.query,
-                              "srlimit": args.limit, "format": "json", "srprop": "snippet"}, timeout)
-        sources = []
-        for row in data["query"]["search"][:args.limit]:
-            hit = WikiHit.model_validate(row)
-            sources.append(Source(title=hit.title, excerpt=plain(hit.snippet)[:1200],
-                                  url=f"https://en.wikipedia.org/?curid={hit.pageid}"))
-        return ToolResult(sources=sources)
+        # Search snippets can be arbitrary fragments, so capture each article's introduction.
+        data = await retrieve("wikipedia", {"action": "query", "generator": "search", "gsrsearch": args.query,
+                              "gsrlimit": args.limit, "prop": "extracts", "exintro": 1, "explaintext": 1,
+                              "exchars": 1000, "exlimit": "max", "format": "json", "formatversion": 2}, timeout)
+        hits = sorted((WikiHit.model_validate(p) for p in data["query"]["pages"]), key=lambda hit: hit.index)
+        return ToolResult(sources=[
+            Source(title=hit.title, excerpt=hit.extract.strip()[:1200],
+                   url=f"https://en.wikipedia.org/?curid={hit.pageid}")
+            for hit in hits[:args.limit] if hit.extract.strip()])
 
     key = settings.brave_api_key
     enabled = settings.search_provider == "brave" and bool(
@@ -112,7 +115,7 @@ def registry(settings):
     )
     return ToolRegistry([Tool("calculator", "Evaluate a bounded arithmetic expression", Calculation, calculate, output_type=CalculationResult),
                          Tool("datetime", "Read the current time in an IANA timezone", Clock, clock, output_type=ClockResult),
-                         Tool("wikipedia_search", "Retrieve Wikipedia search excerpts", Search, wikipedia, True,
+                         Tool("wikipedia_search", "Retrieve introductions of matching Wikipedia articles", Search, wikipedia, True,
                               timeout=timeout),
                          Tool("web_search", "Retrieve web search snippets", Search, provider.search, True,
                               available=enabled, timeout=timeout)])
