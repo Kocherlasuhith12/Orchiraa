@@ -224,8 +224,9 @@ async def test_agents_judge_each_task_by_its_own_criterion(api):
         body = json.loads(request.content)
         kind = body["format"]["title"]
         data = json.loads(body["messages"][0]["content"].splitlines()[-1])
+        if kind != "ExecutionPlan":
+            assert "Calculate twice" not in body["messages"][0]["content"]
         if kind in ("ResearchSummary", "CitedFinding", "VerificationOutput"):
-            assert "objective" not in data
             assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", data["current_utc_date"])
             scoped.append((kind, data["task"]["task_id"]))
         reply = script(request).json()

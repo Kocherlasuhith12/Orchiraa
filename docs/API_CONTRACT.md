@@ -1,4 +1,4 @@
-# HTTP API · 0.4.0
+# HTTP API · 0.5.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless.
 
@@ -7,7 +7,7 @@ Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; ma
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.4.0"}
+{"status":"ok","version":"0.5.0"}
 ```
 
 ## GET /api/v1/system/status
@@ -182,7 +182,7 @@ For example, the evidence projection from a successful calculator call contains 
 
 Errors use the existing correlated ErrorResponse. Unknown tools, invalid arguments, denied destinations, exceeded budgets and exhausted evidence capacity return 422. Unconfigured web search returns 503 if requested. Invalid upstream results, citations or model outputs return 502. Tool and workflow timeouts return 504. Existing provider-specific errors retain their codes.
 
-### Live progress
+### Live progress (0.5.0)
 
 `POST /api/v1/workflows/research/stream` takes the same request as the research run route and returns `text/event-stream`. Each event has an `id`, an `event` name and one JSON `data` line. Every data object carries type, sequence, execution_id and timestamp. Sequence starts at 1 and has no gaps. Absent optional fields are omitted.
 

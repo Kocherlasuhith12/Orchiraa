@@ -94,11 +94,10 @@ class ResearchWorkflow:
     def inputs(self):
         records = {i: {"source": r.source_type, "title": r.source_title, "excerpt": r.excerpt}
                    for i, r in self.executor.evidence.items() if r.task_id == self.task.task_id}
-        # Models otherwise judge retrieved dates against their training cutoff.
-        data = {"current_utc_date": datetime.now(timezone.utc).date().isoformat(),
+        # The date stops models judging retrieved dates against their training cutoff. The whole objective is
+        # left out because it makes agents answer for parts that this task does not cover.
+        return {"current_utc_date": datetime.now(timezone.utc).date().isoformat(),
                 "task": self.task.model_dump(), "evidence": records}
-        # With several tasks, the whole objective makes agents judge one task by the others' criteria.
-        return data if len(self.plan.tasks) > 1 else {"objective": self.request.objective} | data
 
     async def synthesis(self):
         data = self.inputs()
@@ -146,7 +145,8 @@ class ResearchWorkflow:
         caveats = list(dict.fromkeys(s for r in self.accepted.values() for s in r.limitations))
         instruction = ("Write concise sections covering every task. Cite supplied IDs in the evidence_ids fields. "
                        "Use plain text without links. Preserve uncertainties and review limitations.")
-        data = {"objective": self.request.objective, "review_limitations": caveats}
+        # Show the accepted tasks, not the objective. Otherwise the model invents content for unplanned parts.
+        data = {"tasks": [t.title for t in self.plan.tasks], "review_limitations": caveats}
         schema = CitedReport.model_json_schema()
         schema["$defs"]["Section"]["properties"]["evidence_ids"]["items"]["enum"] = ids
         for size in (1000, 400, 120, 0):

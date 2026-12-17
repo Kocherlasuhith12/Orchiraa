@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#d5dbe0, #101214);
+  --panel: light-dark(#ffffff, #1b1f23);
+  --ink: light-dark(#101214, #eef1f3);
+  --soft: light-dark(#4b555e, #a9b3bb);
+  --line: light-dark(#d5dbe0, #343b41);
+  --line-strong: #7c8790;
+  --signal: light-dark(#0a49c9, #8db4ff);
+  --on-signal: light-dark(#ffffff, #0b1526);
+  --alarm: #e8251a;
+}
+
+@theme inline {
+  --font-sans: var(--font-inter-tight), system-ui, sans-serif;
+  --color-panel: var(--panel);
+  --color-soft: var(--soft);
+  --color-line: var(--line);
+  --color-alarm: var(--alarm);
+}
+
+@layer base {
+  body { background: var(--ground); color: var(--ink); line-height: 1.5; overflow-wrap: anywhere; }
+  a { color: var(--signal); text-decoration: underline; text-underline-offset: 2px; }
+  :focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+  textarea, select { border: 1px solid var(--line-strong); background: var(--panel); padding: 10px 12px; min-height: 44px; }
+  textarea { width: 100%; resize: vertical; }
+  button { min-height: 44px; padding: 0 18px; font-weight: 600; cursor: pointer; }
+  button:disabled, textarea:disabled, select:disabled { opacity: .6; cursor: default; }
+}
+
+@layer components {
+  .primary { background: var(--signal); color: var(--on-signal); }
+  .quiet { border: 1px solid var(--line-strong); padding: 0 14px; font-weight: 500; }
+
+  .step { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; }
+  .step[data-state="active"] { font-weight: 700; color: var(--signal); }
+  .step[data-state="failed"] { font-weight: 700; }
+
+  .stage { width: 160px; height: 68px; padding: 12px 14px; background: var(--ground); color: var(--ink); line-height: 1.3; }
+  .stage strong { font-size: 18px; }
+  .stage p { font-size: 15px; }
+  .stage[data-state="done"] { background: var(--ink); color: var(--panel); }
+  .stage[data-state="active"] { background: var(--signal); color: var(--on-signal); }
+  .stage[data-state="failed"] { background: var(--panel); outline: 4px solid var(--alarm); }
+  .stage .react-flow__handle { opacity: 0; }
+}
+
+.react-flow {
+  --xy-edge-stroke: var(--line-strong);
+  --xy-edge-label-background-color: var(--panel);
+  --xy-edge-label-color: var(--ink);
+  background: transparent;
+}
+.react-flow__edge-text { font-size: 15px; }

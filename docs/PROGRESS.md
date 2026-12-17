@@ -1,3 +1,31 @@
+# Phase 05 · Operator and user experience · 0.5.0
+
+Started 2026-12-18. The owner asked the backend contributor to start this phase, including the first dashboard. Antigravity remains the listed frontend owner in AGENTS.
+
+Delivered:
+
+* A research stream route with ordered progress events. Closing the connection cancels the run. See decision 018.
+* A Next.js, TypeScript, Tailwind and React Flow dashboard. It shows live steps, the plan, reviews, evidence, the cited report and failures. It can cancel a run.
+* Seven Chromium tests against a mock backend. They cover live progress, a failed step, a lost connection and retry, cancel, a rejected request, an offline backend and a 360 px screen.
+
+The first real dashboard run exposed a reporting defect. The objective had two parts and the task limit was one, so the planner dropped the second part. The report then invented content for it and cited the calculator. Analysis, review and report prompts no longer receive the objective, only the planned tasks. A repeat of the same run reported only the calculation. The dashboard states that parts beyond the limit are left out.
+
+| Verification command | Observed result |
+| --- | --- |
+| `.\.venv\Scripts\python.exe -m pytest backend/tests -q` | 169 passed, 5 opt-in live skips |
+| `npm run typecheck`, `npm run lint` | No errors |
+| `npm test` | 7 passed |
+| Dashboard against the real backend and qwen3:4b, one task | completed in 1m 36s with 7 model calls |
+| Dashboard against the real backend and qwen3:4b, calculator and Wikipedia tasks | completed in 4m 15s with 12 model calls |
+
+Remaining:
+
+* The eight-case Phase 4 live batch predates the prompt change above and was not repeated.
+* Approval controls are not built. Every registered tool is read-only, so no action needs approval yet.
+* A lost connection requires a new run. Resuming needs durable storage from Phase 6.
+* shadcn/ui is not used. The page needs only native form controls.
+* Firefox, Safari and screen readers are untested.
+
 # Phase 04 · Evidence-backed research · target 0.4.0
 
 Recorded the approved ownership, provenance, recovery, tool authorization and performance decisions in DECISIONS 013–016. Updated the roadmap to defer durable infrastructure. The starting tree was clean at `53c6df059db3bd77a44aad49f948fa91819015a9`. Its verification record appears below. The repository contains the Phase 3 API contract. The separate Phase 4 master implementation specification is needed to align the research route, tool schemas and end-to-end acceptance tests.

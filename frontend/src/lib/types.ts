@@ -1,0 +1,46 @@
+export type Task = { task_id: number; title: string; instruction: string; completion_criteria: string };
+
+export type Evidence = {
+  evidence_id: string;
+  task_id: number;
+  source_type: string;
+  source_title: string;
+  source_url?: string | null;
+  excerpt: string;
+  retrieved_at: string;
+};
+
+export type Review = {
+  task_id: number;
+  verdict: "accepted" | "revision_required";
+  issues: string[];
+};
+
+export type Report = {
+  title: string;
+  executive_summary: string;
+  sections: { heading: string; content: string; evidence_ids: string[] }[];
+  key_findings: string[];
+  conclusion: string;
+  limitations: string[];
+  review_limitations: string[];
+};
+
+export type RunResult = { final_report: Report; duration_ms: number };
+
+export type ApiError = { code: string; message: string; request_id?: string };
+
+type Base = { sequence: number; execution_id: string; timestamp: string };
+type StepFields = { agent_name: string; task_id?: number; model_calls: number };
+
+export type StreamEvent = Base &
+  (
+    | { type: "run_started" }
+    | ({ type: "step_started" } & StepFields)
+    | ({ type: "step_completed"; duration_ms: number } & StepFields)
+    | { type: "plan"; plan: { tasks: Task[] } }
+    | { type: "evidence"; task_id: number; evidence: Evidence[] }
+    | { type: "review"; task_id: number; review: Review }
+    | { type: "run_completed"; result: RunResult }
+    | { type: "run_failed"; error: ApiError }
+  );

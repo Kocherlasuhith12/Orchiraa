@@ -2,7 +2,7 @@
 
 **Multiple Agents. One Intelligence.**
 
-Orchiraa 0.4.0 adds evidence-backed research to its single-agent, sequential and supervised workflows. It combines local Ollama inference with read-only tools and returns the captured evidence alongside the report.
+Orchiraa 0.5.0 adds a dashboard with live progress to its research, supervised, sequential and single-agent workflows. It combines local Ollama inference with read-only tools and returns the captured evidence alongside the report.
 
 ## Start from the folder open in Antigravity
 
@@ -62,6 +62,25 @@ The response includes the plan, accepted findings, review history, report and a 
 | ORCHIRAA_SUPERVISOR_MAX_CONTEXT_CHARS | 16000 | 2048–64000 including the schema |
 
 The existing per-call deadline and token limit also apply. If the validated plan cannot fit its worst-case revision allowance, the service returns a budget error before dispatching an analyst. Separate settings preserve the sequential endpoint's behavior.
+
+## Open the dashboard
+
+You need Node.js 20.9 or later and a running Ollama. Start the backend from the repository root. The first line lets the dashboard call it.
+
+```powershell
+$env:ORCHIRAA_CORS_ORIGINS = '["http://localhost:3000","http://127.0.0.1:3000"]'
+.\.venv\Scripts\python.exe -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+In a second terminal, start the dashboard and open http://127.0.0.1:3000.
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Closing or reloading the page cancels its run. See [frontend/README.md](frontend/README.md) for tests.
 
 ## Run a research workflow
 
