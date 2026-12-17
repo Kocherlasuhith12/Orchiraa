@@ -28,7 +28,7 @@ async def test_health_without_provider(api):
     async with api() as client:
         response = await client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "version": "0.3.0"}
+    assert response.json() == {"status": "ok", "version": "0.4.0"}
 
 
 async def test_run_uses_provider_result_and_measured_time(api, monkeypatch):

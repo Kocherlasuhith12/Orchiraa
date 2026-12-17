@@ -21,3 +21,5 @@ def configure_logging() -> None:
         logger.addHandler(handler)
     logger.setLevel(logging.INFO)
     logger.propagate = False
+    # HTTPX logs complete URLs at INFO, which would expose search queries.
+    logging.getLogger("httpx").setLevel(logging.WARNING)

@@ -12,6 +12,7 @@ from app.providers.ollama import OllamaProvider
 
 
 def pytest_addoption(parser):
+    parser.addoption("--live-wikipedia", action="store_true", help="Allow live Wikipedia research integration")
     parser.addoption("--live-ollama", action="store_true", help="Enable real Ollama generation")
 
 

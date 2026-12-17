@@ -1,5 +1,29 @@
 # Architecture decisions
 
+## 013 · Request-scoped ownership and restart semantics
+
+Phase 4 targets 0.4.0 on the verified 0.3.0 baseline at `53c6df059db3bd77a44aad49f948fa91819015a9`. Each research request owns its execution ID, workflow state, evidence collection, tool and model call counters, execution trace and resource budgets. Allocate mutable state per request. Use execution IDs for correlation only. Authentication and persistent accounts are outside this phase.
+
+Keep workflow state bounded and in memory. An interrupted workflow cannot resume after application restart. Durable recovery, PostgreSQL, Redis, durable job queues and persistent LangGraph checkpoints are deferred.
+
+## 014 · Application-owned evidence provenance
+
+Application code creates each evidence record from a tool result. Record the evidence ID, execution ID, task ID, tool call ID, source type, source title, source URL when applicable, retrieved excerpt, retrieval timestamp and SHA-256 content hash. Resolve every cited ID against the current workflow's evidence collection. Model output may cite an existing ID but cannot register evidence. A hash supports integrity checks on captured content. Factual accuracy and source credibility require separate assessment.
+
+## 015 · Read-only tool authorization
+
+Register offline `calculator` and `datetime` tools, a `wikipedia_search` tool restricted to an explicitly allowed API endpoint, and a `web_search` provider abstraction. Web search stays disabled without a valid configured provider. Return only actual provider results. Implementation requires neither account creation nor a subscription purchase.
+
+Before every invocation, application code validates the argument schema, checks authorization and enforces resource limits. Tools are read-only. Their interfaces exclude arbitrary URLs, shell commands, executable code, unrestricted filesystem access and private network destinations. Retrieved content is untrusted data throughout analysis and verification.
+
+## 016 · Measured research integration gate
+
+Preserve all verified 0.3.0 endpoints and tests. Exercise the first live research workflow with one task and bounded tool calls. Measure actual model dispatches, tool calls and durations. Verification remains mandatory. The Phase 3 live suite took 148.82 seconds, which provides a reference measurement for the existing routes.
+
+## 017 · Greedy decoding for constrained JSON
+
+The Ollama adapter sends temperature 0 whenever it sends a JSON schema. This covers the sequential, supervised and research routes. The single-agent route keeps the model's own sampling defaults. Under the installed qwen3:4b default of 0.6, sampled JSON sometimes corrupted copied values, such as "17 and 2: 391" for "17 and 23". A corrupted completion criterion cannot be repaired by the analyst, so the run exhausted its revisions. Greedy decoding reduces this variation. It does not guarantee accurate model text. Measurements are in PROGRESS.
+
 ## 011 · Model-proposed routing under deterministic authorization
 
 Expose supervision on a separate route. Preserve the Phase 2 service for predictable sequential analysis. Treat the objective, findings and feedback as data. Use strict records, schema-constrained Ollama generation and independent action/target validation. An invalid recommendation fails closed. Fixed action names map to graph edges. Model text never selects a Python callable.

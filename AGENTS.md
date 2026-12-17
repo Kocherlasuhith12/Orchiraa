@@ -1,6 +1,6 @@
 # Working on Orchiraa
 
-Orchiraa turns a research objective into a traceable collaboration between specialized agents. Version 0.3.0 supports single-agent, sequential and supervised execution. Keep changes to each route compatible with its documented contract. Use the roadmap and the owner's current phase to determine scope.
+Orchiraa turns a research objective into a traceable collaboration between specialized agents. Version 0.4.0 adds evidence-backed research to single-agent, sequential and supervised execution. Keep changes to each route compatible with its documented contract. Use the roadmap and the owner's current phase to determine scope.
 
 ## Ownership
 
@@ -28,6 +28,6 @@ Orchiraa turns a research objective into a traceable collaboration between speci
 
 ## Security and definition of done
 
-Validate and bound request bodies, restrict origins and provider destinations, and enforce timeouts. Logs may contain IDs, route templates, durations and status. Exclude prompts, outputs, credentials and raw upstream errors. Never put keys in source or commit .env. Treat model output as untrusted text. External tools need explicit registration, scoped inputs, approval rules and an audit design in a future phase.
+Validate and bound request bodies, restrict origins and provider destinations, and enforce timeouts. Logs may contain IDs, route templates, durations and status. Exclude prompts, outputs, credentials and raw upstream errors. Never put keys in source or commit .env. Treat model output as untrusted text. Research tools require explicit registration, validated inputs, read-only permissions, per-run budgets and metadata-only audit events.
 
 A change is done when the documented entry point works, offline tests pass, optional checks have an honest result, errors respect the public contract, and the docs and handoff match the implementation.

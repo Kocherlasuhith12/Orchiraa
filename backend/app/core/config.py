@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import AnyHttpUrl, Field, StringConstraints, field_validator
+from pydantic import AnyHttpUrl, SecretStr, model_validator, Field, StringConstraints, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +30,28 @@ class Settings(BaseSettings):
     workflow_max_model_calls: int = Field(default=6, ge=2, le=17)
     workflow_timeout_seconds: float = Field(default=300, gt=0, le=1800)
     workflow_max_context_chars: int = Field(default=12000, ge=2048, le=32000)
+
+    research_max_tasks: int = Field(default=2, ge=1, le=4)
+    research_max_model_calls: int = Field(default=24, ge=1, le=64)
+    research_max_tool_calls: int = Field(default=6, ge=1, le=24)
+    research_max_tool_calls_per_task: int = Field(default=3, ge=1, le=3)
+    research_max_steps: int = Field(default=48, ge=1, le=96)
+    research_timeout_seconds: float = Field(default=600, gt=0, le=1800)
+    research_tool_timeout_seconds: float = Field(default=15, gt=0, le=60)
+    research_max_evidence_records: int = Field(default=12, ge=1, le=24)
+    research_max_context_chars: int = Field(default=24000, ge=4096, le=64000)
+    research_max_revisions: int = Field(default=1, ge=0, le=2)
+    search_provider: Literal["disabled", "brave"] = "disabled"
+    brave_api_key: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def research_capacity(self):
+        n = self.research_max_tasks
+        calls = 2 + n * (5 + 2 * self.research_max_revisions)
+        if (self.research_max_model_calls < calls or self.research_max_steps < calls + n + 1
+                or min(self.research_max_tool_calls, self.research_max_evidence_records) < n):
+            raise ValueError("Research limits must cover mandatory work and permitted revisions")
+        return self
 
     @field_validator("ollama_url")
     @classmethod

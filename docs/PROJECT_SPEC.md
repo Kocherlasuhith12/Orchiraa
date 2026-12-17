@@ -37,3 +37,8 @@ Future capabilities include supervisor routing, sequential and parallel executio
 * Add persistence, operational security and deployment gates as dedicated roadmap work. Phase 1 targets a trusted local machine.
 
 Fine-tuning and standalone evaluation platforms are outside the product scope.
+
+
+## Phase 4 research
+
+Deliver a separate research workflow that collects request-scoped evidence using explicitly registered read-only tools. The supervisor selects a pending task. The research agent proposes calls, and the executor checks and records actual dispatch. Analysis and mandatory review consume captured evidence. Every published source is resolved from this run. Runs cannot resume across restarts. See API_CONTRACT for the endpoints and ARCHITECTURE for the control flow.

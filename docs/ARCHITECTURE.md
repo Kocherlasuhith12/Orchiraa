@@ -140,3 +140,69 @@ The service records one bounded event per executed node, including failed nodes 
 A supervisor can choose the next node using explicit workflow state. Each node can depend on the same provider interface. Branching, retries and a durable event stream need their own design and acceptance tests. The current execution ID supplies a starting point for correlating future step events.
 
 Read the implementation in order: schemas/api.py, api/routes.py, services/execution.py, providers/base.py, providers/ollama.py, then api/boundary.py. All paths in this sequence are under backend/app.
+
+## Research workflow
+
+Each POST creates one ResearchWorkflow and a fresh ToolExecutor. The graph owns control flow. The model may choose a pending task or propose a registered call. The next graph node is always selected by application code. The first research generation proposes a bounded batch of tool calls. The second summarizes their results. The analyst interprets the results against the task criterion. The verifier checks that interpretation and may request a revision. An accepted finding is required for each task before reporting.
+
+```mermaid
+flowchart LR
+  Plan --> Route --> Select --> Execute --> Summarize --> Analyze --> Verify
+  Verify -->|revise within budget| Analyze
+  Verify -->|pending tasks| Route
+  Verify -->|all accepted| Report --> Finalize
+```
+
+### Tool execution lifecycle
+
+```mermaid
+flowchart LR
+  Proposal --> Registered{Registered and enabled?}
+  Registered -->|yes| Validate --> Budget --> Dispatch --> ValidateOutput --> Collect
+  Registered -->|no| Error
+```
+
+Each registration supplies its argument and result types, description, availability, network classification, deadline and handler. The registry rejects duplicate names. Model-generated names cannot import modules or call arbitrary functions. The executor counts an attempt at dispatch, including subsequent failures and cancellations. Invalid proposals consume a model call and terminate the workflow before tool dispatch. There are no automatic retries.
+
+### Evidence collection
+
+```mermaid
+flowchart LR
+  Result --> SourceFields --> CapturedExcerpt --> SHA256
+  SHA256 --> Record
+  RunID --> Record
+  TaskID --> Record
+  CallID --> Record
+  Record --> RequestLocalCollection
+```
+
+Each record carries its capture time and a fresh random identifier. The digest covers exactly the UTF-8 encoding of the returned excerpt after normalization and truncation. A search snippet is a partial view of a source. Hashing supports later comparison of that captured excerpt. It supplies no authority about the underlying claim.
+
+### Evidence-aware verification
+
+```mermaid
+flowchart LR
+  Finding --> Resolve{IDs in this run and task?}
+  Resolve -->|no| Reject
+  Resolve -->|yes| Review
+  Review -->|issues and instruction| Revise
+  Review -->|criteria met| Accepted --> CitedReport --> ResolveSources
+```
+
+The finalizer receives a report only after all tasks have accepted findings. The service checks typed section references, task coverage and source ownership, then attaches source records itself. A model can still misinterpret a legitimate excerpt. Prompt instructions help separate data and instructions. Tool permissions, destinations and citations are enforced in code.
+
+### Network security boundary
+
+```mermaid
+flowchart LR
+  Query --> FixedAdapter --> AllowedHost --> PublicDNSCheck --> PinnedAddress
+  PinnedAddress --> TLSHostname --> BoundedRead --> ValidatedSnippet
+```
+
+A tool can send a search query only to its fixed HTTPS API. DNS results must be public, including any IPv4 address embedded in an IPv6 transition address. The connection uses a checked address with the original hostname for TLS and Host. Clients ignore proxy environment variables and disable redirects. The reader accepts an uncompressed body up to 65,536 bytes. Result URLs are provenance data and are never followed. The API adapters follow the [MediaWiki search contract](https://www.mediawiki.org/wiki/API:Search) and [Brave Web Search contract](https://api-dashboard.search.brave.com/documentation/services/web-search).
+
+### Research budgets
+
+For N tasks and V total revisions, a successful run uses 2 + 5N + 2V model calls. The fixed calls are planning and reporting. Each task needs routing, tool selection, research synthesis, analysis and verification. A revision repeats analysis and verification. Graph steps equal model calls plus N executor nodes and one deterministic finalizer. Each executor node dispatches one to three tools serially within server limits. The selector leaves one call available for each remaining task. Admission checks the worst case using V = N times the per-task revision cap. With two tasks and one permitted revision per task, reserve 16 model calls and 19 steps. The default ceilings are 24 calls and 48 steps. Per-run deadlines and evidence limits can still stop an admitted run.
+
+Research contexts include the serialized prompt and output schema. Reports shorten per-task summaries and excerpts together while retaining the first full key point, cited IDs and review limitations. Required context that exceeds the cap fails before generation. The published response retains full captured excerpts. All run state expires with the request. Restart recovery and cross-run lookup are unavailable.

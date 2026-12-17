@@ -1,3 +1,36 @@
+# Phase 04 · Evidence-backed research · target 0.4.0
+
+Recorded the approved ownership, provenance, recovery, tool authorization and performance decisions in DECISIONS 013–016. Updated the roadmap to defer durable infrastructure. The starting tree was clean at `53c6df059db3bd77a44aad49f948fa91819015a9`. Its verification record appears below. The repository contains the Phase 3 API contract. The separate Phase 4 master implementation specification is needed to align the research route, tool schemas and end-to-end acceptance tests.
+
+Documentation checkpoint: `git diff --check` passed. `.\.venv\Scripts\python.exe -m pytest backend/tests -q -rs` returned 112 passed and 3 opt-in live skips in 3.29s.
+
+## Phase 4 verification and stabilization · 2026-12-18
+
+Reviewed the uncommitted 0.4.0 implementation against `53c6df0`. It started at 143 passed and 5 opt-in skips offline. An offline adversarial probe covered calculator input, timezone names, tool names, arguments and DNS answers. The review led to these fixes, each with a regression test except the byte order mark.
+
+* Calculator comments could place free text inside captured evidence. Expressions now pass a character allowlist before parsing.
+* IPv6 transition addresses carrying a private IPv4 address passed the DNS check. The embedded address is now checked.
+* The report link check covered http, https and www only, and skipped published review limitations. It now covers any URL scheme and both fields.
+* A timezone directory such as `America` returned 502 on Windows. It now returns invalid_tool_arguments.
+* HTTPX INFO logging could expose search queries if a host application enabled it. Startup now raises that logger to WARNING.
+* Removed a byte order mark from schemas/research.py.
+
+The first live run failed in the calculator test with workflow_revision_exhausted. A trace of three runs reproduced it once and showed the planner writing a corrupted completion criterion. A planner prompt change did not help and was reverted. Decision 017 records the adopted change. At temperature 0, three of three one-task calculator objectives completed without corrupted values. At the default, three of three also completed, but two contained corrupted values. This is a small sample.
+
+| Verification command | Observed result |
+| --- | --- |
+| `.\.venv\Scripts\python.exe -m pytest backend/tests -q -rs` | 164 passed, 5 opt-in live skips in 2.59s |
+| `.\.venv\Scripts\python.exe -m pip check` | No broken requirements found |
+| `.\.venv\Scripts\python.exe -m pytest backend/tests -m live --live-ollama -q -rs -s` | 4 passed, 1 skipped, 164 deselected in 241.08s (0:04:01) |
+
+The final live research run `cfd8fba0-fe6a-49c6-9387-d2e65589d803` used 7 model calls, 1 tool call and 9 steps in 99640 ms.
+
+Pending and known limits:
+
+* Live Wikipedia retrieval is unverified. The earlier local attempt failed with workflow_revision_exhausted, and it was not rerun after these fixes. Live Brave search has never been run.
+* Live research covers one-task calculator objectives. Multi-task research is unmeasured.
+* Model review can accept a misquoted value. The captured evidence excerpt remains the reliable figure.
+
 # Phase 03 · Intelligent supervisor orchestration · 0.3.0
 
 ## Final Phase 3 stabilization

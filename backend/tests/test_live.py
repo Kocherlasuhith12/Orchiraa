@@ -62,3 +62,36 @@ async def test_live_supervised_workflow():
     assert run.verification_results[-1].verdict == "accepted"
     assert run.model_calls == 7 + 4 * run.revisions_performed
     assert run.steps_executed == len(run.execution_trace) == run.model_calls + 1
+
+@pytest.mark.live
+@pytest.mark.anyio
+async def test_live_research_calculation():
+    app = create_app()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post("/api/v1/workflows/research/run", json={
+                "objective": "Use the calculator to multiply 17 by 23. Report the product.", "max_tasks": 1})
+    assert response.status_code == 200, response.text
+    run = response.json()
+    assert run["final_report"]["sources"][0]["source_type"] == "calculator"
+    assert "391" in run["final_report"]["sources"][0]["excerpt"]
+    assert run["verification_results"][-1]["verdict"] == "accepted"
+    print({k: run[k] for k in ("model_calls", "tool_calls", "steps_executed", "duration_ms")})
+
+@pytest.mark.live
+@pytest.mark.anyio
+async def test_live_research_wikipedia(request):
+    if not request.config.getoption("--live-wikipedia"):
+        pytest.skip("Enable external retrieval with --live-wikipedia")
+    app = create_app()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post("/api/v1/workflows/research/run", json={
+                "objective": "Search Wikipedia for FastAPI with query FastAPI. Summarize one detail present in the retrieved excerpt.",
+                "max_tasks": 1})
+    assert response.status_code == 200, response.text
+    run = response.json()
+    sources = run["final_report"]["sources"]
+    assert any(s["source_type"] == "wikipedia_search" and s["source_url"] and s["excerpt"] for s in sources)
+    assert run["verification_results"][-1]["verdict"] == "accepted"
+    print({k: run[k] for k in ("model_calls", "tool_calls", "steps_executed", "duration_ms")})

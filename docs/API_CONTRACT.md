@@ -1,4 +1,4 @@
-# HTTP API · 0.3.0
+# HTTP API · 0.4.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless.
 
@@ -7,7 +7,7 @@ Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; ma
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.3.0"}
+{"status":"ok","version":"0.4.0"}
 ```
 
 ## GET /api/v1/system/status
@@ -164,3 +164,20 @@ All application errors share an `error` object with three required fields.
 | 504 | provider_timeout | Generation exceeded the configured deadline |
 
 The HTTP server can reject invalid network traffic before the application receives it. A format error at that boundary follows the server's protocol handling. Invalid operator settings fail startup before routes become available.
+
+## Research tools and workflows (0.4.0)
+
+`GET /api/v1/tools` returns a `tools` array with name, description, input_schema, available, network and permission for each registration. An illustrative catalog entry, projected to three fields, is `{"name":"calculator","available":true,"permission":"read_only"}`.
+
+| Tool | Accepted arguments | Returned evidence |
+| --- | --- | --- |
+| calculator | expression, up to 160 characters: decimal numbers, spaces, parentheses and + - * / % ** | Bounded numeric result and expression |
+| datetime | timezone (default UTC), format (iso or date) | Actual timestamp or local date |
+| wikipedia_search | query, limit (1–3, default 1) | Title, canonical page-ID link and excerpt |
+| web_search | Same search schema | Actual provider title, URL and snippet when configured |
+
+`POST /api/v1/workflows/research/run` accepts `{"objective":"Use the calculator to multiply 17 by 23.","max_tasks":1}`. The response carries execution_id, status, objective, plan, research_findings, evidence, analysis_findings, verification_results, final_report, tool_execution_trace, agent_execution_trace, model_calls, tool_calls, steps_executed and duration_ms. Each report section cites evidence_ids. The server resolves those IDs into the report's sources. OpenAPI at /openapi.json gives the complete property types. The execution ID matches X-Request-ID.
+
+For example, the evidence projection from a successful calculator call contains `{"source_type":"calculator","source_title":"Calculator","source_url":null,"excerpt":"17*23 = 391"}`. A full record also includes the generated evidence, execution, task and tool call IDs, captured timestamp and SHA-256 hash. A report or published review limitation containing a model-authored link is rejected with research_output_invalid. Links in intermediate findings are not checked and are not sources. Consumers should render model content and excerpts as plain text.
+
+Errors use the existing correlated ErrorResponse. Unknown tools, invalid arguments, denied destinations, exceeded budgets and exhausted evidence capacity return 422. Unconfigured web search returns 503 if requested. Invalid upstream results, citations or model outputs return 502. Tool and workflow timeouts return 504. Existing provider-specific errors retain their codes.

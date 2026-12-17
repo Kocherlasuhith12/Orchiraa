@@ -2,7 +2,7 @@
 
 **Multiple Agents. One Intelligence.**
 
-Orchiraa is an AI engineering portfolio project for orchestrating research and analysis. Version **0.3.0 · Intelligent supervisor orchestration** adds a supervisor, model-based reviewer, bounded revisions and a structured report alongside the sequential workflow. Submit an objective to receive an ordered plan, one finding per task and measured execution metadata. The single-agent endpoint remains available.
+Orchiraa 0.4.0 adds evidence-backed research to its single-agent, sequential and supervised workflows. It combines local Ollama inference with read-only tools and returns the captured evidence alongside the report.
 
 ## Start from the folder open in Antigravity
 
@@ -62,6 +62,16 @@ The response includes the plan, accepted findings, review history, report and a 
 | ORCHIRAA_SUPERVISOR_MAX_CONTEXT_CHARS | 16000 | 2048–64000 including the schema |
 
 The existing per-call deadline and token limit also apply. If the validated plan cannot fit its worst-case revision allowance, the service returns a budget error before dispatching an analyst. Separate settings preserve the sequential endpoint's behavior.
+
+## Run a research workflow
+
+```powershell
+Invoke-RestMethod "$api/api/v1/tools"
+$body = @{ objective = 'Use the calculator to multiply 17 by 23 and report the product.'; max_tasks = 1 } | ConvertTo-Json
+Invoke-RestMethod "$api/api/v1/workflows/research/run" -Method Post -ContentType 'application/json' -Body $body | ConvertTo-Json -Depth 14
+```
+
+Calculator and datetime execute locally. Windows uses the pinned IANA tzdata package. Wikipedia queries use English Wikipedia. To enable Brave search, set `ORCHIRAA_SEARCH_PROVIDER=brave` and supply `ORCHIRAA_BRAVE_API_KEY` through your process environment or private dotenv file. Availability indicates local configuration. The provider checks credential validity on invocation. See [.env.example](.env.example) for all research budget defaults and [the research design](docs/ARCHITECTURE.md#research-workflow) for their relationship.
 
 ## Configuration
 

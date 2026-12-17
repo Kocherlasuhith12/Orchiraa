@@ -69,6 +69,8 @@ class OllamaProvider:
             payload["think"] = self.settings.thinking_mode == "on"
         if schema is not None:
             payload["format"] = schema
+            # Sampling corrupts copied values in constrained JSON, so decode greedily.
+            payload["options"]["temperature"] = 0
             # Keep the generation budget available for constrained JSON.
             payload["think"] = self.settings.thinking_mode == "on"
         response = await self._request("POST", "/api/chat", payload)

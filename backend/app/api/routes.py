@@ -8,6 +8,9 @@ from app.schemas.api import ErrorResponse, Health, RunRequest, RunResponse, Syst
 from app.schemas.workflow import WorkflowRunRequest, WorkflowRunResponse
 from app.schemas.supervised import SupervisedResponse
 from app.services.supervised import SupervisedService
+from app.schemas.research import ResearchResponse, ToolCatalog
+from app.services.research import ResearchWorkflow
+from app.tools.network import registry
 from app.services.execution import ExecutionService
 from app.services.workflow import WorkflowService
 
@@ -78,3 +81,15 @@ async def run_workflow(body: WorkflowRunRequest, request: Request,
                        service: Annotated[WorkflowService, Depends(get_workflow_service)]) -> WorkflowRunResponse:
     """Run a bounded sequential plan. Findings are model-generated analysis."""
     return await service.run(body, request.state.request_id)
+
+@router.get("/api/v1/tools")
+async def available_tools(request: Request) -> ToolCatalog:
+    return ToolCatalog(tools=registry(request.app.state.settings).describe())
+
+
+@router.post("/api/v1/workflows/research/run", responses={
+    code: {"model": ErrorResponse} for code in (400, 408, 413, 415, 422, 500, 502, 503, 504)
+})
+async def run_research(body: WorkflowRunRequest, request: Request, provider: Provider) -> ResearchResponse:
+    settings = request.app.state.settings
+    return await ResearchWorkflow(provider, settings, registry(settings), request.state.request_id, body).run()
