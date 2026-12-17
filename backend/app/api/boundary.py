@@ -1,0 +1,145 @@
+import asyncio
+import logging
+from http import HTTPStatus
+from time import perf_counter_ns
+from uuid import UUID, uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.exceptions import HTTPException
+from starlette.middleware.cors import CORSMiddleware
+from starlette.responses import JSONResponse, Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.core.config import Settings
+from app.core.errors import AppError
+from app.schemas.api import ErrorDetail, ErrorResponse
+
+logger = logging.getLogger("orchiraa.http")
+
+
+def error_response(status: int, code: str, message: str, request_id: UUID) -> JSONResponse:
+    envelope = ErrorResponse(error=ErrorDetail(code=code, message=message, request_id=request_id))
+    return JSONResponse(envelope.model_dump(mode="json"), status_code=status)
+
+
+class ApiCors(CORSMiddleware):
+    def preflight_response(self, request_headers: Headers) -> Response:
+        response = super().preflight_response(request_headers)
+        if response.status_code < 400:
+            return response
+        request_id = uuid4()
+        error = error_response(400, "cors_denied", "Browser preflight was denied.", request_id)
+        for name, value in response.headers.items():
+            if name.startswith("access-control-") or name == "vary":
+                error.headers[name] = value
+        error.headers["X-Request-ID"] = str(request_id)
+        return error
+
+
+def register_handlers(app: FastAPI) -> None:
+    @app.exception_handler(AppError)
+    async def app_error(request: Request, exc: AppError) -> JSONResponse:
+        return error_response(exc.status_code, exc.code, exc.message, request.state.request_id)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return error_response(422, "invalid_request", "Supply a JSON object with one objective of 1 to 8000 characters.", request.state.request_id)
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
+        try:
+            message = HTTPStatus(exc.status_code).phrase
+        except ValueError:
+            message = "HTTP request failed."
+        response = error_response(exc.status_code, "http_error", message, request.state.request_id)
+        response.headers.update(exc.headers or {})
+        return response
+
+
+class RequestBoundary:
+    """Bound body reads before FastAPI parses JSON, including chunked transfers."""
+
+    def __init__(self, app: ASGIApp, settings: Settings):
+        self.app = app
+        self.settings = settings
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        request_id = uuid4()
+        scope.setdefault("state", {})["request_id"] = request_id
+        started = perf_counter_ns()
+        status = 499
+        response_started = False
+
+        async def send_with_id(message: Message) -> None:
+            nonlocal status, response_started
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                response_started = True
+                MutableHeaders(scope=message)["X-Request-ID"] = str(request_id)
+            await send(message)
+
+        async def reject(status_code: int, code: str, detail: str) -> None:
+            await error_response(status_code, code, detail, request_id)(scope, receive, send_with_id)
+
+        try:
+            headers = Headers(scope=scope)
+            length = headers.get("content-length")
+            if length is not None:
+                if not length.isascii() or not length.isdecimal() or len(length) > 20:
+                    await reject(400, "invalid_length", "Invalid Content-Length header.")
+                    return
+                if int(length) > self.settings.max_body_bytes:
+                    await reject(413, "body_too_large", "Request body exceeds the byte limit.")
+                    return
+            if scope["method"] == "POST" and headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+                await reject(415, "unsupported_media_type", "Use application/json.")
+                return
+
+            body = bytearray()
+            try:
+                async with asyncio.timeout(self.settings.upload_timeout_seconds):
+                    while True:
+                        chunk = await receive()
+                        if chunk["type"] == "http.disconnect":
+                            return
+                        data = chunk.get("body", b"")
+                        if len(body) + len(data) > self.settings.max_body_bytes:
+                            await reject(413, "body_too_large", "Request body exceeds the byte limit.")
+                            return
+                        body.extend(data)
+                        if not chunk.get("more_body"):
+                            break
+            except TimeoutError:
+                await reject(408, "upload_timeout", "Request body did not arrive in time.")
+                return
+
+            replayed = False
+
+            async def replay() -> Message:
+                nonlocal replayed
+                if replayed:
+                    return await receive()
+                replayed = True
+                return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+            await self.app(scope, replay, send_with_id)
+        except Exception as exc:
+            if response_started:
+                raise
+            logger.error("request.failed", extra={"fields": {
+                "request_id": str(request_id), "exception_type": type(exc).__name__,
+            }})
+            await reject(500, "internal_error", "The request could not be completed.")
+        finally:
+            route = scope.get("route")
+            logger.info("request.finished", extra={"fields": {
+                "request_id": str(request_id), "method": scope["method"],
+                "route": getattr(route, "path", None), "status": status,
+                "duration_ms": (perf_counter_ns() - started) // 1_000_000,
+            }})

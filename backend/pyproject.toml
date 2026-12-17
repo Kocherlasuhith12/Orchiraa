@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68,<83"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "orchiraa"
+version = "0.1.0"
+description = "Local agent execution foundation for Orchiraa"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "fastapi>=0.121,<1",
+    "httpx>=0.28,<0.29",
+    "pydantic>=2.11,<3",
+    "pydantic-settings>=2.16.4,<3",
+    "uvicorn>=0.35,<1",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8.4,<10"]
+
+[tool.setuptools.packages.find]
+include = ["app", "app.*"]
+namespaces = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["live: optional test against the configured local Ollama model"]
+addopts = "--strict-markers"

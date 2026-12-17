@@ -1,0 +1,50 @@
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+
+from pydantic import AnyHttpUrl, Field, StringConstraints, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="ORCHIRAA_", env_file=".env", env_file_encoding="utf-8",
+        dotenv_filtering="match_prefix", extra="forbid", hide_input_in_errors=True,
+    )
+
+    provider: Literal["ollama"] = "ollama"
+    model: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    ollama_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
+    timeout_seconds: float = Field(default=120, gt=0, le=600)
+    max_generation_tokens: int = Field(default=1024, ge=1, le=32768)
+    thinking_mode: Literal["auto", "on", "off"] = "auto"
+    upload_timeout_seconds: float = Field(default=10, gt=0, le=60)
+    max_body_bytes: int = Field(default=32768, ge=64, le=1048576)
+    cors_origins: list[str] = Field(default_factory=list)
+
+    @field_validator("ollama_url")
+    @classmethod
+    def local_server(cls, value: AnyHttpUrl) -> AnyHttpUrl:
+        if (
+            value.host not in {"localhost", "127.0.0.1", "[::1]"}
+            or value.username or value.password or value.query or value.fragment
+            or value.path not in {None, "/"}
+        ):
+            raise ValueError("Use a loopback Ollama origin")
+        return value
+
+    @field_validator("cors_origins")
+    @classmethod
+    def exact_origins(cls, values: list[str]) -> list[str]:
+        for origin in values:
+            try:
+                url = urlsplit(origin)
+                _ = url.port
+            except ValueError:
+                raise ValueError("Invalid CORS origin or port") from None
+            if (
+                url.scheme not in {"http", "https"} or not url.hostname or "*" in origin
+                or url.username is not None or url.password is not None
+                or origin != f"{url.scheme}://{url.netloc}"
+            ):
+                raise ValueError("CORS entries must be exact HTTP(S) origins")
+        return values
