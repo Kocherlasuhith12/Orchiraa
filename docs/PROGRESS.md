@@ -19,7 +19,16 @@ See decision 023. Docker Desktop was installed with winget, and the engine repor
 
 Pushed in `2c843e0`. CI run [50259651995](https://github.com/Kocherlasuhith12/Orchiraa/actions/runs/50259651995) passed every job: Container images 49 s, Backend (windows-latest) 63 s, Backend (ubuntu-latest) 29 s, Dashboard 73 s.
 
-Not yet verified: sign-in in a browser against the containers, and the live pytest suite.
+Live pytest suite (`-m live --live-ollama`, local `qwen3:4b` on 100% CPU, outside the containers):
+
+| Run | Result | Duration |
+| --- | --- | --- |
+| First | 3 passed, 1 failed, 1 skipped (Wikipedia needs `--live-wikipedia`) | 5 min 10 s |
+| Rerun, Wikipedia test deselected | 4 passed | 4 min 41 s |
+
+The failure was `test_live_ollama_run`: `POST /api/v1/agents/run` returned 502 `provider_failure` after 100 s, and the same test passed on the rerun. The likely cause is the documented one: in auto mode `qwen3:4b` thinks by default and can spend the 1024-token budget before writing a final answer. This was not confirmed, because outputs are not logged. These tests run the backend in process against loopback Ollama, so the containers are not involved.
+
+Not yet verified: sign-in in a browser against the containers.
 
 ## Continuous integration · 2026-12-18
 
