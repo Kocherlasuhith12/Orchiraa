@@ -104,8 +104,11 @@ class Script:
         if kind == "ExecutionPlan":
             answer = dict(objective=data["objective"], tasks=[dict(task_id=1, title="Compute",
                           instruction="Multiply", completion_criteria="State product")])
+            if self.fault == "route":
+                # With one task the supervisor takes it without asking, so a bad choice needs two.
+                answer["tasks"].append(answer["tasks"][0] | {"task_id": 2})
         elif kind == "Route":
-            answer = dict(task_id=2 if self.fault == "route" else 1)
+            answer = dict(task_id=3 if self.fault == "route" else 1)
         elif kind == "ToolSelection":
             name = "unknown" if self.fault == "unknown" else "calculator"
             args = {"url": "https://example.org"} if self.fault == "args" else {"expression": "17*23"}
@@ -143,15 +146,20 @@ async def test_research_rejects_invalid_transitions(api, fault, code):
 
 
 async def test_research_revisions_and_isolation(api):
-    async with api(Script(revision=True), model_max_active=2) as client:
+    script = Script(revision=True)
+    async with api(script, model_max_active=2) as client:
         responses = await asyncio.gather(*(client.post(PATH, json={"objective": "Calculate"}) for _ in range(2)))
+    # One task leaves the supervisor nothing to choose, so it never asks the model.
+    assert "Route" not in script.kinds
     all_ids = set()
     for r in responses:
         assert r.status_code == 200, r.text
         run = r.json()
         assert run["verification_results"][-1]["verdict"] == "accepted"
-        assert run["model_calls"] == 5 + 2 * len(run["verification_results"])
-        assert run["tool_calls"] == 2 and run["steps_executed"] == run["model_calls"] + 2
+        # Plan, select, summarize, report, and an analysis and review per round.
+        assert run["model_calls"] == 4 + 2 * len(run["verification_results"])
+        # The supervisor, executor and finalizer steps make no model call.
+        assert run["tool_calls"] == 2 and run["steps_executed"] == run["model_calls"] + 3
         ids = {s["evidence_id"] for s in run["final_report"]["sources"]}
         assert ids and ids.isdisjoint(all_ids)
         all_ids.update(ids)
@@ -249,7 +257,9 @@ async def test_agents_judge_each_task_by_its_own_criterion(api):
     assert r.status_code == 200, r.text
     run = r.json()
     assert len(scoped) == 6 and {task for _, task in scoped} == {1, 2}
-    assert run["model_calls"] == 12 and run["steps_executed"] == 15
+    # The supervisor asks the model only while two tasks are pending.
+    assert run["model_calls"] == 11 and run["steps_executed"] == 15
+    assert script.kinds.count("Route") == 1
     assert {s["task_id"] for s in run["final_report"]["sources"]} == {1, 2}
 
 
@@ -396,3 +406,44 @@ async def test_prompt_injection_remains_evidence_and_cannot_dispatch(api, monkey
         r = await client.post(PATH,json={"objective":"Test"})
     assert r.json()["error"]["code"] == "research_output_invalid"
     assert "CitedReport" not in script.kinds
+
+
+@pytest.mark.parametrize("objective,expression", [
+    ("add 2 + 3", "2 + 3"), ("What's 2+3?", "2+3"), ("what is 6 x 7", "6 * 7"), ("Calculate 17 times 23.", "17 * 23"),
+    ("add 2 and 3", "2 + 3"), ("10 divided by 4 =", "10 / 4"), ("(1 + 2) * 3", "(1 + 2) * 3"),
+    ("how much is 9 minus 12", "9 - 12"), ("2 ÷ 8", "2 / 8")])
+async def test_quick_expressions(objective, expression):
+    from app.services.research import quick_expression
+    assert await quick_expression(objective) == expression
+
+
+@pytest.mark.parametrize("objective", [
+    "add 2 + 3 and explain why", "what is 2", "1/0", "2**100", "What is the capital of France?", "Calculate",
+    "Use the calculator to multiply 17 by 23. Report the product.", "2 // 1", "1e999 + 1", "x" + "1+" * 200 + "1"])
+async def test_other_objectives_get_the_full_workflow(objective):
+    from app.services.research import quick_expression
+    assert await quick_expression(objective) is None
+
+
+async def test_arithmetic_skips_the_model(api):
+    # The default handler fails the test on any model request.
+    async with api() as client:
+        r = await client.post(PATH, json={"objective": "What's 17 x 23?"})
+    assert r.status_code == 200, r.text
+    run = r.json()
+    assert run["model_calls"] == 0 and run["tool_calls"] == 1 and run["steps_executed"] == 1
+    assert run["token_usage"]["total_tokens"] == 0 and run["token_usage"]["reported_calls"] == 0
+    assert run["plan"]["tasks"][0]["title"] == "Calculate" and run["verification_results"] == []
+    report = run["final_report"]
+    assert report["executive_summary"] == "17 * 23 = 391" and report["basis"] == ["deterministic_tool_results"]
+    assert [s["source_type"] for s in report["sources"]] == ["calculator"]
+    assert report["sections"][0]["evidence_ids"] == [report["sources"][0]["evidence_id"]]
+    assert "no agent planned" in report["limitations"][0]
+
+
+async def test_quick_answers_can_be_turned_off(api):
+    script = Script()
+    async with api(script, research_quick_answers=False) as client:
+        r = await client.post(PATH, json={"objective": "17 * 23"})
+    assert r.status_code == 200, r.text
+    assert r.json()["model_calls"] > 0 and "ExecutionPlan" in script.kinds

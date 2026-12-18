@@ -4,7 +4,7 @@
 
 **Multiple Agents. One Intelligence.**
 
-Orchiraa 0.13.0 lets you create an account with an email and password and sign in with them; the first account becomes the admin. 0.12.0 added a fifteen-screen dashboard with a workflow builder, an agent studio and human approval of tool calls. 0.11.0 added accounts with viewer, operator and admin roles, revocable sessions and an audit log. It lets research cite documents you upload and recall the reports of earlier runs. It runs on Ollama or any local server with the OpenAI chat completions API, reports the tokens each run used as the provider measured them, and can send OpenTelemetry traces to a local Jaeger. It requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local inference with read-only tools and returns the captured evidence alongside the report.
+Orchiraa 0.14.0 answers plain arithmetic with the calculator and no model calls, and skips the supervisor's call when one task is left. 0.13.0 added accounts made from an email and password; the first account becomes the admin. 0.12.0 added a fifteen-screen dashboard with a workflow builder, an agent studio and human approval of tool calls. 0.11.0 added accounts with viewer, operator and admin roles, revocable sessions and an audit log. It lets research cite documents you upload and recall the reports of earlier runs. It runs on Ollama or any local server with the OpenAI chat completions API, reports the tokens each run used as the provider measured them, and can send OpenTelemetry traces to a local Jaeger. It requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local inference with read-only tools and returns the captured evidence alongside the report.
 
 ## Start from the folder open in Antigravity
 
@@ -223,6 +223,7 @@ Process environment variables take precedence over root `.env`. Copy the example
 | ORCHIRAA_ENVIRONMENT | development | `development` or `production`. Compose sets `production`. Decides the API docs default |
 | ORCHIRAA_API_DOCS | from the environment | `public`, `admin` or `off`. Unset: `public` in development, `off` in production |
 | ORCHIRAA_AUDIT_MAX_EVENTS | 10000 | Audit events kept, 100–1000000 |
+| ORCHIRAA_RESEARCH_QUICK_ANSWERS | true | Answer an objective that is only arithmetic, such as "what is 2 + 3", with the calculator and no model calls |
 | ORCHIRAA_SELF_REGISTRATION | true | Let anyone who reaches the API create an account with an email address. The first becomes an admin |
 | ORCHIRAA_REGISTRATION_ROLE | operator | Role of later sign-ups: `operator` or `viewer` |
 | ORCHIRAA_APPROVAL_TIMEOUT_SECONDS | 900 | How long a run waits for approval of its tool calls, up to 86400. The wait holds the model slot |

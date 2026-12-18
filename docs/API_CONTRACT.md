@@ -1,4 +1,4 @@
-# HTTP API · 0.13.0
+# HTTP API · 0.14.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless, except saved runs (0.6.0).
 
@@ -64,7 +64,7 @@ Research `step_completed` events and each `agent_execution_trace` entry carry th
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.13.0","registration":true}
+{"status":"ok","version":"0.14.0","registration":true}
 ```
 
 `registration` (0.12.0) says whether `POST /api/v1/register` accepts new accounts. It is true unless `ORCHIRAA_SELF_REGISTRATION=false` (0.13.0).
@@ -248,6 +248,11 @@ The HTTP server can reject invalid network traffic before the application receiv
 The two document tools are available only when an embedding model is set and something of their kind is stored. When no passage reaches `ORCHIRAA_KNOWLEDGE_MIN_SCORE`, they return one record titled "Document search" or "Run memory" that says so. A report citing them gets `stored_document_assisted_analysis` in `basis`.
 
 `POST /api/v1/workflows/research/run` accepts `{"objective":"Use the calculator to multiply 17 by 23.","max_tasks":1}`. The response carries execution_id, status, objective, plan, research_findings, evidence, analysis_findings, verification_results, final_report, tool_execution_trace, agent_execution_trace, model_calls, tool_calls, steps_executed and duration_ms. Each report section cites evidence_ids. The server resolves those IDs into the report's sources. OpenAPI at /openapi.json gives the complete property types. The execution ID matches X-Request-ID.
+
+Since 0.14.0 the research workflow, through this route, its stream and `POST /api/v1/runs`, saves model calls in two ways:
+
+* **Arithmetic objectives.** When the whole objective is arithmetic, such as `add 2 + 3`, `What's 6 x 7?` or `10 divided by 4`, the run makes one calculator call and no model calls. The response keeps its shape: a one-task plan titled "Calculate", the calculator's evidence, a research and an analysis finding that repeat its excerpt, and a report with `basis` `["deterministic_tool_results"]` and a limitation saying no agent reviewed it. `verification_results` is empty, `model_calls` is 0, and `agent_execution_trace` and the stream carry one `executor` step. The objective may start with what is, calculate, compute, evaluate, work out, solve, how much is or add, use plus, minus, times, x, multiplied by, divided by, × or ÷, and end in `?`, `.`, `!` or `=`. Any other word, an expression the calculator refuses, a template without the calculator, or `ORCHIRAA_RESEARCH_QUICK_ANSWERS=false` gets the full workflow. A template's approval rule still applies to the calculator call.
+* **One pending task.** When only one task is left, the supervisor takes it without a model call. Its step still appears in the trace and the stream. A one-task run makes one call fewer than before.
 
 For example, the evidence projection from a successful calculator call contains `{"source_type":"calculator","source_title":"Calculator","source_url":null,"excerpt":"17*23 = 391"}`. A full record also includes the generated evidence, execution, task and tool call IDs, captured timestamp and SHA-256 hash. A report or published review limitation containing a model-authored link is rejected with research_output_invalid. Links in intermediate findings are not checked and are not sources. Consumers should render model content and excerpts as plain text.
 

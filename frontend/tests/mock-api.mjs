@@ -92,6 +92,17 @@ async function play(run) {
   // The page opens the monitor after starting a run. Waiting for it keeps each scenario's timing the same.
   for (let tries = 0; tries < 150 && run.readers.size === 0; tries += 1) await sleep(20);
   send(run, "run_started");
+  if (/^\s*\d+\s*[-+*/]\s*\d+\s*$/.test(objective)) {
+    // Plain arithmetic: the backend answers with the calculator alone, without model calls.
+    send(run, "plan", { plan: { objective, tasks: [
+      { task_id: 1, title: "Calculate", instruction: "Evaluate it with the calculator.", completion_criteria: "State the value." },
+    ] } });
+    send(run, "step_started", { agent_name: "executor", task_id: 1, model_calls: 0 });
+    await sleep(150);
+    send(run, "evidence", { task_id: 1, evidence: [evidence] });
+    send(run, "step_completed", { agent_name: "executor", task_id: 1, duration_ms: 2, model_calls: 0, token_usage: usage(0) });
+    return send(run, "run_completed", { result: { ...result, model_calls: 0, token_usage: usage(0) } });
+  }
   await step("planner", undefined, () => send(run, "plan", { plan: { objective, tasks: [
     { task_id: 1, title: "Add the numbers", instruction: "Add", completion_criteria: "The sum is reported" },
   ] } }));
@@ -150,7 +161,7 @@ createServer(async (request, response) => {
   const url = new URL(request.url, "http://mock");
   let raw = "";
   for await (const chunk of request) raw += chunk;
-  if (url.pathname === "/health") return json(200, { status: "ok", version: "0.13.0", registration: true });
+  if (url.pathname === "/health") return json(200, { status: "ok", version: "0.14.0", registration: true });
   if (url.pathname === "/api/v1/register") {
     const body = JSON.parse(raw);
     const username = String(body.username ?? "").trim().toLowerCase();

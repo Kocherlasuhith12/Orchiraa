@@ -76,7 +76,7 @@ export function Monitor() {
         {notice && <p role="alert">{notice}</p>}
         {waiting && <ApprovalCard approval={waiting} objective={summary?.objective} />}
         <Failure run={run} />
-        <Panel title="Workflow map"><Flow steps={run.steps} /></Panel>
+        <Panel title="Workflow map"><Flow steps={run.steps} finished={run.phase === "completed"} /></Panel>
         {run.steps.length > 0 && (
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <Panel title="Steps"><Steps steps={run.steps} /></Panel>

@@ -134,6 +134,26 @@ async def test_rejection_cancellation_and_timeout_end_the_wait(clean_environment
         assert statuses == ["expired", "rejected", "expired"]
 
 
+async def test_quick_arithmetic_follows_the_template(clean_environment):
+    model = Recorder()
+    async with server(model) as client:
+        asking = (await client.post("/api/v1/templates", json=TEMPLATE | {"approval": "always"})).json()
+        run_id = await start(client, "add 2 + 3", template_id=asking["template_id"])
+        waiting, = await wait_for(lambda: pending(client))
+        assert waiting["calls"] == [{"tool_name": "calculator", "arguments": {"expression": "2 + 3"}, "network": False}]
+        await client.post(f"/api/v1/approvals/{waiting['approval_id']}", json={"decision": "approve"})
+        final = (await events(client, run_id))[-1]
+        assert final["type"] == "run_completed" and final["result"]["model_calls"] == 0
+        assert final["result"]["final_report"]["executive_summary"] == "2 + 3 = 5"
+        assert model.prompts == []
+        # Without the calculator the template's run cannot take the shortcut, so the agents plan it.
+        clockwork = (await client.post("/api/v1/templates", json=TEMPLATE | {"name": "Clock", "tools": ["datetime"]})
+                     ).json()
+        run_id = await start(client, "add 2 + 3", template_id=clockwork["template_id"])
+        await events(client, run_id)
+        assert model.prompts
+
+
 async def test_network_policy_asks_only_for_network_tools(clean_environment):
     async with server(Script()) as client:
         template = (await client.post("/api/v1/templates", json=TEMPLATE | {"approval": "network"})).json()

@@ -67,6 +67,16 @@ test("shows each step live, then the cited report", async ({ page }) => {
   expect(dialogs).toEqual([]);
 });
 
+test("plain arithmetic finishes with the calculator alone", async ({ page }) => {
+  await run(page, "2 + 3");
+  await expect(status(page)).toHaveText("Finished");
+  await expect(page.getByRole("region", { name: "Progress", exact: true })).toContainText("0 model calls");
+  await expect(page.locator(".stage", { hasText: "Run tools" })).toContainText("Done");
+  for (const stage of ["Plan", "Analyze", "Review", "Write report"]) {
+    await expect(page.locator(".stage", { hasText: stage })).toContainText("Skipped");
+  }
+});
+
 test("names the failed step and keeps the evidence", async ({ page }) => {
   await run(page, "fail this run");
   const box = alert(page, "Stopped at “Analyze”");

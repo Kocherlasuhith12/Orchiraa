@@ -1,4 +1,15 @@
-# Phase 09 · Product dashboard and workflow studio · 0.13.0
+# Phase 09 · Product dashboard and workflow studio · 0.14.0
+
+## Fewer model calls for simple questions · 2026-12-18
+
+See decision 032. The owner saw "add 2 + 3" take 7 model calls and 1,819 tokens. An objective that is only arithmetic now goes straight to the calculator with no model calls, and the supervisor no longer asks the model when one task is left. The live monitor shows stages a finished run never visited as "Skipped".
+
+| Check | Result |
+| --- | --- |
+| Backend suite | 320 passed, 7 live skipped. New: 9 phrasings that take the shortcut, 10 that do not (extra words, refused expressions, over 200 characters), a run that never calls the model, the setting turned off, and a template run whose approval still pauses the calculator call while a template without the calculator gets the full workflow. Model-call counts in older tests fell by one per run |
+| Flaky test | `test_telemetry.py` failed when a random hex ID contained "391", the result it checks spans for. It now looks for "= 391" and "is 391", which IDs cannot contain. This probably explains the Windows CI failure of `11c7944` |
+| Dashboard | typecheck and lint clean, 22 browser tests passed. New: "2 + 3" finishes with 0 model calls, "Run tools" done and the agents skipped |
+| Live Ollama | `test_live_research_calculation` passed with 6 model calls instead of 7, 1 tool call, 9 steps and 2,515 reported tokens in 140 s |
 
 ## Email sign-up and sign-in · 2026-12-18
 

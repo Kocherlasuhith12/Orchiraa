@@ -5,7 +5,7 @@ import "@xyflow/react/dist/style.css";
 import { memo } from "react";
 import { agentLabel, type Step } from "@/lib/run";
 
-type StageData = { label: string; state: Step["state"] | "waiting"; count: number };
+type StageData = { label: string; state: Step["state"] | "waiting" | "skipped"; count: number };
 type StageNode = Node<StageData, "stage">;
 
 // The path runs right along the top row, then back left along the bottom row.
@@ -14,7 +14,7 @@ const PLACES: [string, number, number][] = [
   ["research_summarize", 3, 1], ["analyst", 2, 1], ["verification", 1, 1], ["report", 0, 1],
 ];
 
-const STATE_TEXT = { waiting: "Waiting", active: "Working", done: "Done", failed: "Stopped" };
+const STATE_TEXT = { waiting: "Waiting", active: "Working", done: "Done", failed: "Stopped", skipped: "Skipped" };
 const SIDES = [Position.Left, Position.Right, Position.Top, Position.Bottom];
 
 function Stage({ data }: NodeProps<StageNode>) {
@@ -54,14 +54,16 @@ const edges: Edge[] = [
   edge("verification", Bottom, "analyst", Bottom, "revise"),
 ];
 
-export const Flow = memo(function Flow({ steps }: { steps: Step[] }) {
+/** finished: the run completed, so stages it never visited were skipped, as in a calculator-only answer. */
+export const Flow = memo(function Flow({ steps, finished = false }: { steps: Step[]; finished?: boolean }) {
   const nodes: StageNode[] = PLACES.map(([id, column, row]) => {
     const visits = steps.filter((step) => step.agent === id);
+    const idle = finished ? "skipped" : "waiting";
     return {
       id, type: "stage", position: { x: column * 210, y: row * 130 },
       // A fixed size shows the node at once. Otherwise it stays hidden until it is measured.
       width: 160, height: 68,
-      data: { label: agentLabel(id), state: visits.at(-1)?.state ?? "waiting", count: visits.length },
+      data: { label: agentLabel(id), state: visits.at(-1)?.state ?? idle, count: visits.length },
     };
   });
   return (

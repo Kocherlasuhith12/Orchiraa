@@ -1,3 +1,4 @@
+import ast
 import asyncio
 import itertools
 import re
@@ -17,19 +18,55 @@ from app.agents.supervised import structured_prompt
 from app.core.errors import AppError, BudgetExceeded, ContextLimit, InvalidState, RevisionExhausted, StudioError
 from app.schemas.studio import Approval, ApprovalPolicy, RequestedCall
 from app.schemas.research import (AgentEvent, CitedFinding, CitedReport, PublishedResearchReport,
-                                  ResearchResponse, ResearchSummary, Route, StreamEvent, ToolSelection)
+                                  ResearchResponse, ResearchSummary, Route, Section, StreamEvent, ToolCall,
+                                  ToolSelection)
 from app.schemas.api import ErrorDetail
 from app.schemas.supervised import VerificationOutput
 from app.schemas.workflow import ExecutionPlan, PlanTask
 from app.tools.executor import ToolExecutor, event
 from app.tools.network import DOCUMENT_TOOLS
-from app.tools.registry import ToolError
+from app.tools.registry import Calculation, ToolError, calculate
 from app.services.usage import TokenMeter, metered
 from app.core.telemetry import Status, StatusCode, detached_span, span
 
 
 class Cursor(TypedDict):
     stage: str
+
+
+QUICK_LEAD = re.compile(r"^(?:please\s+)?(?:what\s+is|what's|whats|how\s+much\s+is|calculate|compute|evaluate|"
+                        r"work\s+out|solve|(add))\b\s*:?\s*")
+QUICK_WORDS = [(r"\bmultiplied\s+by\b|\btimes\b|×|(?<=\d)\s*x\s*(?=[\d(])", "*"), (r"\bdivided\s+by\b|÷", "/"),
+               (r"\bplus\b", "+"), (r"\bminus\b", "-")]
+
+
+async def quick_expression(objective: str) -> str | None:
+    """The calculator expression when the whole objective is arithmetic, such as "add 2 + 3" or "what's 6 x 7?".
+
+    Anything else, even one more word, returns None and gets the full workflow.
+    """
+    text = objective.strip().lower()
+    if len(text) > 200:
+        return None
+    text = re.sub(r"[\s?!=.]+$", "", text)
+    lead = QUICK_LEAD.match(text)
+    if lead:
+        text = text[lead.end():]
+        if lead.group(1):
+            # "add 2 and 3", "add 2 to 3"
+            text = re.sub(r"\b(?:and|to)\b", "+", text)
+    for pattern, symbol in QUICK_WORDS:
+        text = re.sub(pattern, f" {symbol} ", text)
+    text = " ".join(text.split())
+    if not re.fullmatch(r"[0-9+\-*/%(). ]+", text):
+        return None
+    try:
+        if not any(isinstance(node, ast.BinOp) for node in ast.walk(ast.parse(text, mode="eval"))):
+            return None
+        await calculate(Calculation(expression=text))
+    except (SyntaxError, ValueError, ToolError):
+        return None
+    return text
 
 
 class ApprovalGate(Protocol):
@@ -137,6 +174,13 @@ class ResearchWorkflow:
 
     async def routing(self):
         pending = {t.task_id: t for t in self.plan.tasks if t.task_id not in self.accepted}
+        if len(pending) == 1:
+            # One task left leaves nothing to choose, so the supervisor takes it without a model call.
+            choice = Route(task_id=next(iter(pending)))
+            self.decisions.append(choice)
+            self.task = pending[choice.task_id]
+            self.revisions = 0
+            return
         schema = Route.model_json_schema()
         schema["properties"]["task_id"]["enum"] = list(pending)
         choice = await self.agent.ask(Route, self.instruct("supervisor", "Choose the next pending research task."),
@@ -245,6 +289,48 @@ class ResearchWorkflow:
         self.report = PublishedResearchReport(**report.model_dump(), sources=sources, basis=basis,
                                               review_limitations=caveats)
 
+    async def quick(self, expression: str):
+        """Answer a purely arithmetic objective with one calculator call and no model calls.
+
+        The run keeps its usual shape: a one-task plan, the calculator's evidence and a cited report.
+        No agent reviews it, so verification_results stays empty and the report says why.
+        """
+        task = PlanTask(task_id=1, title="Calculate", instruction=f"Evaluate {expression} with the calculator.",
+                        completion_criteria="State the value.")
+        self.plan = ExecutionPlan(objective=self.request.objective, tasks=[task])
+        self.task = task
+        self.emit("plan", plan=self.plan)
+        calls = [ToolCall(tool_name="calculator", arguments={"expression": expression})]
+        started = monotonic()
+        self.emit("step_started", agent_name="executor", model_calls=0, task_id=1)
+        if self.needs_approval(calls):
+            await self.approve(calls)
+        record, = await self.executor.run(calls[0], 1)
+        step = AgentEvent(agent_name="executor", task_id=1, duration_ms=int((monotonic() - started) * 1000),
+                          model_calls=0, token_usage=self.meter.total())
+        self.trace.append(step)
+        self.emit("evidence", task_id=1, evidence=[record])
+        self.emit("step_completed", **step.model_dump())
+        answer, ids = record.excerpt, [record.evidence_id]
+        self.research[1] = ResearchSummary(task_id=1, summary=answer, evidence_ids=ids)
+        self.findings[1] = CitedFinding(task_id=1, summary=answer, key_points=[answer], evidence_ids=ids,
+                                        limitations=[], criteria_met=True)
+        note = ("Answered by the calculator alone. Plain arithmetic needs no model, so no agent planned, "
+                "analysed or reviewed it.")
+        self.report = PublishedResearchReport(
+            title="Calculation", executive_summary=answer, sections=[Section(heading="Result", content=answer,
+                                                                             evidence_ids=ids)],
+            key_findings=[answer], conclusion=answer, limitations=[note], sources=[record],
+            basis=["deterministic_tool_results"], review_limitations=[])
+
+    async def quick_answer(self) -> str | None:
+        """The expression to answer directly, when quick answers are on and the calculator is allowed."""
+        # A template marks the tools it leaves out unavailable rather than removing them.
+        calculator = self.executor.registry.entries.get("calculator")
+        if not self.cfg.research_quick_answers or calculator is None or not calculator.available:
+            return None
+        return await quick_expression(self.request.objective)
+
     async def finalize(self):
         if not self.report or not self.plan or len(self.accepted) != len(self.plan.tasks):
             raise InvalidState()
@@ -308,7 +394,11 @@ class ResearchWorkflow:
             with tracing_context(enabled=False):
                 async with asyncio.timeout_at(asyncio.get_running_loop().time() + self.deadline - monotonic()) as scope:
                     self.scope = scope
-                    await self.graph().ainvoke({"stage": "start"}, {"recursion_limit": self.cfg.research_max_steps + 1})
+                    if expression := await self.quick_answer():
+                        await self.quick(expression)
+                    else:
+                        await self.graph().ainvoke({"stage": "start"},
+                                                   {"recursion_limit": self.cfg.research_max_steps + 1})
             result = ResearchResponse(execution_id=self.id, status="completed", objective=self.request.objective,
                 plan=self.plan, research_findings=list(self.research.values()), evidence=list(self.executor.evidence.values()),
                 analysis_findings=list(self.findings.values()), verification_results=self.reviews, final_report=self.report,

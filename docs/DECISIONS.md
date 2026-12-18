@@ -24,6 +24,14 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 032 · Skip model calls that decide nothing
+
+0.14.0. The owner saw a run answer "add 2 + 3" with 7 model calls and 1,819 tokens, and asked that simple questions skip the full workflow.
+
+Only arithmetic skips it. An objective that is nothing but an expression, with a few lead words such as "what is", goes straight to the calculator: no model calls, the same response shape and real evidence. Any other wording runs the full workflow, so a wrong guess costs a few calls and never drops a question's review. A model that judged which questions are simple would spend a call to save calls, and its mistakes would skip the review on questions that need it. The report's limitation and the empty `verification_results` say that nothing reviewed the answer; the calculator's result needs no review. The shortcut respects the template's tools and approval rule, and `ORCHIRAA_RESEARCH_QUICK_ANSWERS=false` turns it off.
+
+The supervisor also stops asking the model to choose when one task is pending. That saves a call on every run, and the most on one-task runs, without changing what any run does.
+
 ## 031 · Email sign-up, first account is admin
 
 0.13.0. The owner asked to create an account with an email and password, then sign in with the same two. The `username` field of the API now holds an email address for new accounts, so the database, sessions and audit keep their shape and no migration is needed. Accounts made earlier keep their plain usernames and still sign in.

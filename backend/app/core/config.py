@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     research_max_evidence_records: int = Field(default=12, ge=1, le=24)
     research_max_context_chars: int = Field(default=24000, ge=4096, le=64000)
     research_max_revisions: int = Field(default=1, ge=0, le=2)
+    # A research objective that is only arithmetic, such as "what is 2 + 3", goes straight to the calculator
+    # with no model calls. Off: every objective runs the full workflow.
+    research_quick_answers: bool = True
     search_provider: Literal["disabled", "brave"] = "disabled"
     brave_api_key: SecretStr | None = None
 

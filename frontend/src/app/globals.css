@@ -92,6 +92,7 @@
   .stage[data-state="done"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
   .stage[data-state="active"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
   .stage[data-state="failed"] { background: var(--panel); outline: 3px solid var(--alarm); }
+  .stage[data-state="skipped"] { border-style: dashed; opacity: 0.6; }
   .stage .react-flow__handle { opacity: 0; }
 
   .node {
