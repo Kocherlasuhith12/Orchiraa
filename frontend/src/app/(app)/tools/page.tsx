@@ -29,7 +29,7 @@ export default function ToolRegistry() {
           return (
             <li key={tool.name} className="card flex flex-col gap-3 p-5">
               <div className="flex items-start gap-3">
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-accent-wash text-accent">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-line bg-raised">
                   <Icon name={ICONS[tool.name] ?? "wrench"} size={22} />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -41,7 +41,7 @@ export default function ToolRegistry() {
               {tool.description && <p>{tool.description}</p>}
               <div className="flex flex-wrap gap-2">
                 <span className="chip"><Icon name="lock" size={14} /> Read-only</span>
-                <span className="chip" data-tone={tool.network ? "alarm" : undefined}>
+                <span className="chip" data-tone={tool.network ? "accent" : undefined}>
                   <Icon name={tool.network ? "globe" : "check"} size={14} />{tool.network ? "Internet" : "Local"}
                 </span>
               </div>

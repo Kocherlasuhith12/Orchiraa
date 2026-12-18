@@ -61,46 +61,47 @@ export function Playground() {
     <>
       <PageHeader title="AI playground" description="Turn an objective into a multi-agent research run." />
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <form onSubmit={start} className="card flex flex-col gap-4 p-5">
-          <label htmlFor="objective" className="text-lg font-bold">Research objective</label>
-          <textarea id="objective" rows={6} maxLength={8000} required value={objective} disabled={busy}
-            onChange={(event) => setObjective(event.target.value)} />
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-soft">Examples</span>
+        <div className="flex flex-col gap-4">
+          <form onSubmit={start} className="composer flex flex-col gap-3 p-4">
+            <label htmlFor="objective" className="px-1.5 text-sm font-medium text-soft">Research objective</label>
+            <textarea id="objective" rows={6} maxLength={8000} required value={objective} disabled={busy}
+              onChange={(event) => setObjective(event.target.value)} />
+            <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
+              <div className="flex flex-col gap-1">
+                <label htmlFor="template" className="px-1 text-xs text-soft">Workflow template</label>
+                <select id="template" value={templateId} disabled={busy} onChange={(event) => setTemplateId(event.target.value)}
+                  className="min-h-10! rounded-full! py-0! text-sm">
+                  <option value="">Standard research</option>
+                  {templates.map((item) => <option key={item.template_id} value={item.template_id}>{item.name}</option>)}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="tasks" className="px-1 text-xs text-soft">Task limit</label>
+                <select id="tasks" value={maxTasks ?? ""} disabled={busy} className="min-h-10! rounded-full! py-0! text-sm"
+                  onChange={(event) => setMaxTasks(event.target.value ? Number(event.target.value) : null)}>
+                  <option value="">{template?.max_tasks ? `Template, ${template.max_tasks}` : "Backend default"}</option>
+                  {[1, 2, 3, 4].map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </div>
+              <button type="submit" className="primary ml-auto rounded-full!" disabled={!objective.trim() || !operate || busy}>
+                <span className="flex items-center gap-2"><Icon name="play" /> Run research</span>
+              </button>
+            </div>
+          </form>
+          <p className="px-2 text-sm text-soft">
+            {operate ? "Parts of the objective beyond the task limit are left out."
+              : "Your account can read runs. Ask an admin for the operator role to start them."}
+          </p>
+          <div className="flex flex-wrap items-center gap-2 px-1">
+            <span className="text-sm text-soft">Examples</span>
             {EXAMPLES.map((example) => (
-              <button key={example.label} type="button" className="quiet" disabled={busy}
+              <button key={example.label} type="button" className="pill" disabled={busy}
                 onClick={() => { setObjective(example.text); setMaxTasks(example.tasks); }}>
                 {example.label}
               </button>
             ))}
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1">
-              <label htmlFor="template">Workflow template</label>
-              <select id="template" value={templateId} disabled={busy} onChange={(event) => setTemplateId(event.target.value)}>
-                <option value="">Standard research</option>
-                {templates.map((item) => <option key={item.template_id} value={item.template_id}>{item.name}</option>)}
-              </select>
-            </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="tasks">Task limit</label>
-              <select id="tasks" value={maxTasks ?? ""} disabled={busy}
-                onChange={(event) => setMaxTasks(event.target.value ? Number(event.target.value) : null)}>
-                <option value="">{template?.max_tasks ? `Template, ${template.max_tasks}` : "Backend default"}</option>
-                {[1, 2, 3, 4].map((value) => <option key={value} value={value}>{value}</option>)}
-              </select>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-soft">
-              {operate ? "Parts of the objective beyond the task limit are left out."
-                : "Your account can read runs. Ask an admin for the operator role to start them."}
-            </p>
-            <button type="submit" className="primary" disabled={!objective.trim() || !operate || busy}>
-              <span className="flex items-center gap-2"><Icon name="play" /> Run research</span>
-            </button>
-          </div>
-        </form>
+        </div>
 
         <div className="space-y-6">
           {error && <Failure run={{ ...initialRun, phase: "failed", error }} />}
@@ -121,11 +122,15 @@ export function Playground() {
             )}
           </Panel>
           <Panel title="What happens next">
-            <ol className="list-decimal space-y-1 pl-5 text-soft">
-              <li>The planner splits the objective into tasks.</li>
-              <li>Research agents call read-only tools and collect evidence.</li>
-              <li>The analyst and verifier check every finding.</li>
-              <li>The report agent writes a cited report. One task takes about two minutes on a local model.</li>
+            <ol className="space-y-3 text-soft">
+              {["The planner splits the objective into tasks.", "Research agents call read-only tools and collect evidence.",
+                "The analyst and verifier check every finding.",
+                "The report agent writes a cited report. One task takes about two minutes on a local model."].map((text, index) => (
+                <li key={text} className="flex gap-3">
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-line-strong font-mono text-xs text-ink">{index + 1}</span>
+                  <span>{text}</span>
+                </li>
+              ))}
             </ol>
           </Panel>
         </div>

@@ -174,7 +174,7 @@ export default function WorkflowBuilder() {
                         checked={body.tools === null ? tool.available : body.tools.includes(tool.name)}
                         onChange={(event) => toggleTool(tool.name, event.target.checked)} />
                       {toolLabel(tool.name)}
-                      {tool.network && <span className="chip" data-tone="alarm">Internet</span>}
+                      {tool.network && <span className="chip" data-tone="accent">Internet</span>}
                       {!tool.available && <span className="chip">Off on this backend</span>}
                     </label>
                   ))}

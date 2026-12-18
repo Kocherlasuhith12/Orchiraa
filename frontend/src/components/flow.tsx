@@ -4,8 +4,14 @@ import { Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type Nod
 import "@xyflow/react/dist/style.css";
 import { memo } from "react";
 import { agentLabel, type Step } from "@/lib/run";
+import { Icon, type IconName } from "./icons";
 
-type StageData = { label: string; state: Step["state"] | "waiting" | "skipped"; count: number };
+const ICONS: Record<string, IconName> = {
+  planner: "flow", supervisor: "agents", research_select: "search", executor: "wrench",
+  research_summarize: "evidence", analyst: "chart", verification: "shield", report: "report",
+};
+
+type StageData = { id: string; label: string; state: Step["state"] | "waiting" | "skipped"; count: number };
 type StageNode = Node<StageData, "stage">;
 
 // The path runs right along the top row, then back left along the bottom row.
@@ -26,8 +32,11 @@ function Stage({ data }: NodeProps<StageNode>) {
           <Handle type="target" position={side} id={`${side}-in`} isConnectable={false} />
         </div>
       ))}
-      <strong>{data.label}</strong>
-      <p>{STATE_TEXT[data.state]}{data.count > 1 ? `, ${data.count} times` : ""}</p>
+      <strong className="flex items-center gap-2"><Icon name={ICONS[data.id] ?? "agents"} size={16} />{data.label}</strong>
+      <p className="flex items-center gap-1">
+        {data.state === "done" && <Icon name="check" size={13} strokeWidth={2.4} />}
+        {STATE_TEXT[data.state]}{data.count > 1 ? `, ${data.count} times` : ""}
+      </p>
     </div>
   );
 }
@@ -63,12 +72,15 @@ export const Flow = memo(function Flow({ steps, finished = false }: { steps: Ste
       id, type: "stage", position: { x: column * 210, y: row * 130 },
       // A fixed size shows the node at once. Otherwise it stays hidden until it is measured.
       width: 160, height: 68,
-      data: { label: agentLabel(id), state: visits.at(-1)?.state ?? idle, count: visits.length },
+      data: { id, label: agentLabel(id), state: visits.at(-1)?.state ?? idle, count: visits.length },
     };
   });
+  // The arrows into the working stage move, so the eye finds it.
+  const active = new Set(nodes.filter((node) => node.data.state === "active").map((node) => node.id));
+  const shown = edges.map((item) => active.has(item.target) ? { ...item, animated: true, style: { ...item.style, stroke: "var(--ink)" } } : item);
   return (
     <div className="hidden h-72 sm:block" role="img" aria-label="Workflow map. The step list gives the same progress as text.">
-      <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.08 }}
+      <ReactFlow nodes={nodes} edges={shown} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.08 }}
         minZoom={0.2} maxZoom={1} nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false}
         elementsSelectable={false} panOnDrag={false} zoomOnScroll={false} zoomOnPinch={false}
         zoomOnDoubleClick={false} preventScrolling={false} />

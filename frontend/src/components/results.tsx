@@ -9,7 +9,11 @@ export function Steps({ steps }: { steps: Step[] }) {
     <ol className="divide-y divide-line" aria-label="Steps">
       {steps.map((step, index) => (
         <li key={index} className="step" data-state={step.state}>
-          <span>{agentLabel(step.agent)}{step.taskId ? `, task ${step.taskId}` : ""}</span>
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="dot" aria-hidden="true"
+              data-status={step.state === "active" ? "running" : step.state === "failed" ? "failed" : "completed"} />
+            {agentLabel(step.agent)}{step.taskId ? `, task ${step.taskId}` : ""}
+          </span>
           <span className="shrink-0 text-soft tabular-nums">
             {step.state === "active" ? "working" : step.state === "failed" ? "stopped" : seconds(step.durationMs ?? 0)}
           </span>

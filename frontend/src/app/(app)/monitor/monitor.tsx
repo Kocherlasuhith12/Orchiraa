@@ -55,13 +55,17 @@ export function Monitor() {
       )}
 
       {runId && <>
-        <section className="card flex flex-wrap items-end justify-between gap-x-6 gap-y-3 p-5" aria-label="Progress">
-          <div className="min-w-0">
-            <p className="text-sm text-soft">{summary?.template_name ? `Template ${summary.template_name}` : "Standard research"}</p>
-            <p className="text-3xl leading-tight font-bold" role="status" data-testid="status">{runStatus(run)}</p>
+        <section className="card flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-5" aria-label="Progress">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="dot h-3! w-3!" aria-hidden="true" data-status={running ? "running" : run.phase === "completed" ? "completed"
+              : run.phase === "failed" ? "failed" : "cancelled"} />
+            <div className="min-w-0">
+              <p className="text-sm text-soft">{summary?.template_name ? `Template ${summary.template_name}` : "Standard research"}</p>
+              <p className="text-3xl leading-tight font-semibold tracking-tight" role="status" data-testid="status">{runStatus(run)}</p>
+            </div>
           </div>
           {run.phase !== "idle" && (
-            <p className="text-soft tabular-nums">
+            <p className="rounded-full border border-line bg-raised px-4 py-1.5 font-mono text-sm text-soft tabular-nums">
               {seconds(run.result?.duration_ms ?? elapsed)}, {run.modelCalls} model calls
               {tokens(run.tokens) && <span data-testid="tokens">, {tokens(run.tokens)}</span>}
             </p>

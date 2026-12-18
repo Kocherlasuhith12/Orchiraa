@@ -83,7 +83,7 @@ function Navigation({ pending, onNavigate }: { pending: number; onNavigate: () =
                   <Icon name={item.icon} size={18} />
                   <span className="flex-1">{item.label}</span>
                   {item.href === "/approvals" && pending > 0 && (
-                    <span className="chip" data-tone="alarm" data-testid="pending-count">{pending}</span>
+                    <span className="chip" data-tone="accent" data-testid="pending-count">{pending}</span>
                   )}
                 </Link>
               </li>

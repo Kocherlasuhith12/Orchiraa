@@ -55,7 +55,7 @@ export function SignInPage() {
   const switchTo = (value: typeof mode) => { setMode(value); setProblem(""); setByToken(false); };
 
   return (
-    <main className="grid min-h-screen place-items-center px-4 py-10">
+    <main className="glow grid min-h-screen place-items-center px-4 py-10">
       <div className="w-full max-w-[28rem] space-y-6">
         <Link href="/" className="flex items-center justify-center gap-2 text-ink no-underline">
           <Logo size={40} />

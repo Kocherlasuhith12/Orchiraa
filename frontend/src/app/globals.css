@@ -120,7 +120,7 @@
     width: 160px; height: 68px; padding: 12px 14px; background: var(--raised); color: var(--ink); line-height: 1.3;
     border: 1px solid var(--line-strong); border-radius: 10px;
   }
-  .stage strong { font-size: 17px; }
+  .stage strong { font-size: 15px; white-space: nowrap; }
   .stage p { font-size: 14px; }
   .stage[data-state="done"] { background: var(--accent-wash); border-color: var(--soft); }
   .stage[data-state="active"] {

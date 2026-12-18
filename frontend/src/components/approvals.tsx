@@ -56,7 +56,7 @@ export function ApprovalCard({ approval, objective, onDecided }: {
           <li key={index} className="rounded-lg border border-line bg-raised p-3">
             <p className="flex flex-wrap items-center gap-2 font-semibold">
               {toolLabel(call.tool_name)}
-              <span className="chip" data-tone={call.network ? "alarm" : undefined}>
+              <span className="chip" data-tone={call.network ? "accent" : undefined}>
                 <Icon name={call.network ? "globe" : "lock"} size={14} />
                 {call.network ? "Calls the internet" : "Runs locally"}
               </span>
