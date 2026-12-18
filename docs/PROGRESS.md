@@ -15,6 +15,8 @@ The owner found the tool registry looked read-only, and wanted the dashboard's D
 
 Documents stay off in the containers until `ORCHIRAA_EMBED_MODEL` is set in `.env`; until then the Documents button reports that.
 
+Pushed in `0dc4abb`; its CI run was not checked. `deploy.ps1 -AllowDirty` deployed it as `0dc4abb94c4c-dirty-20261219030638`, with only the blank line in `backend/tests/test_live.py` uncommitted. It backed up 7 runs and exited 0, and the backend upgraded the run database to schema version 6 on start. `/health` reported 0.15.0 and the dashboard answered 200. The switches and the upload were not tried on the deployed site.
+
 ## Shorter reviews and no failure after a revision · 2026-12-19
 
 Scope chosen by the owner: faster research runs. Profiling on this CPU-only machine (qwen3:4b, about 10 output tokens per second, thinking already off) showed that generating output takes almost all of a run's time, and the review was the longest output.
