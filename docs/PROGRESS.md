@@ -15,7 +15,9 @@ Dashboard: the single page became an app shell with a sidebar and the routes lis
 
 The mock backend now waits for the monitor to connect before it plays a run, because the page starts a run and then opens the monitor.
 
-Not checked: a live Ollama run from a template with an approval rule, CI on GitHub, and a container deploy of 0.12.0.
+Pushed in `3c366f6`. CI run [50326422670](https://github.com/Kocherlasuhith12/Orchiraa/actions/runs/50326422670) passed all five jobs: Backend (ubuntu-latest), Backend (windows-latest), Dashboard, Dependency audit and Container images.
+
+Not checked: a live Ollama run from a template with an approval rule, and a container deploy of 0.12.0.
 
 # Phase 08 · Security and accounts · 0.11.0
 
