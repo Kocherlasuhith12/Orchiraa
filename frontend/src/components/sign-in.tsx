@@ -12,7 +12,10 @@ const safeNext = (value: string | null) => value && /^\/(?!\/)/.test(value) ? va
 function problemText(error: unknown) {
   const detail = error instanceof RunError ? error.detail : null;
   if (detail?.code === "invalid_token") return "That token is not correct.";
-  if (detail?.code === "invalid_credentials") return "That username or password is not correct.";
+  if (detail?.code === "invalid_credentials") return "That email or password is not correct.";
+  if (detail?.code === "username_taken") return "An account with this email already exists. Sign in instead.";
+  if (detail?.code === "weak_password") return "Use a password of 12 to 256 characters that differs from your email.";
+  if (detail?.code === "registration_disabled") return "New accounts are switched off. Ask an admin to add you.";
   if (detail?.code === "backend_unreachable") return "The backend did not answer. Start it on port 8000.";
   return detail?.message ?? "The page could not read the backend's answer.";
 }
@@ -24,7 +27,7 @@ export function SignInPage() {
   const [registration, setRegistration] = useState(false);
   const [byToken, setByToken] = useState(false);
   const [token, setToken] = useState("");
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [problem, setProblem] = useState("");
@@ -38,8 +41,8 @@ export function SignInPage() {
     setBusy(true);
     setProblem("");
     try {
-      if (mode === "register") await register(username.trim(), password);
-      else await signIn(byToken ? { token: token.trim() } : { username: username.trim(), password });
+      if (mode === "register") await register(email.trim(), password);
+      else await signIn(byToken ? { token: token.trim() } : { username: email.trim(), password });
       router.replace(next);
     } catch (error) {
       setProblem(problemText(error));
@@ -47,8 +50,8 @@ export function SignInPage() {
     }
   }
 
-  const ready = mode === "register" ? !!username.trim() && !!password && !!confirm
-    : byToken ? !!token.trim() : !!username.trim() && !!password;
+  const ready = mode === "register" ? !!email.trim() && !!password && !!confirm
+    : byToken ? !!token.trim() : !!email.trim() && !!password;
   const switchTo = (value: typeof mode) => { setMode(value); setProblem(""); setByToken(false); };
 
   return (
@@ -71,16 +74,16 @@ export function SignInPage() {
           )}
         <form onSubmit={submit} className="flex flex-col gap-3" aria-label={mode === "register" ? "Create account" : "Sign in"}>
           <h1 className="text-xl font-bold">{mode === "register" ? "Create your account" : "Sign in to your account"}</h1>
-          {mode === "register" && <p className="text-soft">New accounts can read runs. An admin grants the operator role.</p>}
+          {mode === "register" && <p className="text-soft">Use your email and a password. You sign in with the same two later.</p>}
           {byToken ? <>
             <label htmlFor="token">Access token</label>
             <p className="text-soft">Use the ORCHIRAA_API_TOKEN value from the backend&apos;s .env file. It signs in as an admin.</p>
             <input id="token" type="password" autoComplete="current-password" value={token}
               onChange={(event) => setToken(event.target.value)} />
           </> : <>
-            <label htmlFor="username">Username</label>
-            <input id="username" autoComplete="username" value={username} maxLength={64}
-              onChange={(event) => setUsername(event.target.value)} />
+            <label htmlFor="email">Email</label>
+            <input id="email" type="email" autoComplete="email" inputMode="email" value={email} maxLength={254}
+              placeholder="you@example.com" onChange={(event) => setEmail(event.target.value)} />
             <label htmlFor="password">Password</label>
             <input id="password" type="password" autoComplete={mode === "register" ? "new-password" : "current-password"}
               value={password} onChange={(event) => setPassword(event.target.value)} />
@@ -88,7 +91,7 @@ export function SignInPage() {
               <label htmlFor="confirm">Repeat the password</label>
               <input id="confirm" type="password" autoComplete="new-password" value={confirm}
                 onChange={(event) => setConfirm(event.target.value)} />
-              <p className="text-sm text-soft">12 to 256 characters, different from the username.</p>
+              <p className="text-sm text-soft">12 to 256 characters, different from your email.</p>
             </>}
           </>}
           {problem && <p role="alert" className="text-alarm">{problem}</p>}
@@ -97,7 +100,7 @@ export function SignInPage() {
           </button>
           {mode === "sign-in" && (
             <button type="button" className="quiet" onClick={() => { setByToken(!byToken); setProblem(""); }}>
-              {byToken ? "Use a username and password" : "Use the access token"}
+              {byToken ? "Use an email and password" : "Use the access token"}
             </button>
           )}
         </form>

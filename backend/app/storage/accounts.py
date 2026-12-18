@@ -42,6 +42,14 @@ class AccountStore:
             raise AuthError("username_taken") from None
         return self.user(user_id)
 
+    def register_user(self, username: str, password_hash: str, role: str) -> User:
+        """Create a self-registered account. The first account of all becomes an administrator.
+
+        The count and the insert run without an await between them, so two sign-ups cannot both be first.
+        """
+        first = self.db.execute("SELECT NOT EXISTS (SELECT 1 FROM users)").fetchone()[0]
+        return self.create_user(username, password_hash, "admin" if first else role)
+
     def users(self) -> list[User]:
         return [self._user(row) for row in self.db.execute(f"SELECT {USER_COLUMNS} FROM users ORDER BY username")]
 

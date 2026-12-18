@@ -82,7 +82,9 @@ def register_handlers(app: FastAPI) -> None:
         message = "Supply a JSON object with one objective of 1 to 8000 characters."
         path = request.url.path
         if path == "/api/v1/session":
-            message = "Supply a JSON object with one token, or a username and password."
+            message = "Supply a JSON object with one token, or an email address and password."
+        elif path == "/api/v1/register":
+            message = "Enter a valid email address and a password of up to 256 characters."
         elif path.startswith("/api/v1/templates"):
             message = ("Supply a template name of 1 to 80 characters, a description of up to 400, an objective of up to "
                        "8000, an optional max_tasks, a list of tool names or null, max_revisions from 0 to 2 and an "
@@ -91,9 +93,9 @@ def register_handlers(app: FastAPI) -> None:
             message = "Supply guidance of up to 600 characters."
         elif path.startswith("/api/v1/approvals"):
             message = "Supply a valid approval ID, a decision of approve or reject, and query values within their limits."
-        elif path.startswith(("/api/v1/users", "/api/v1/me", "/api/v1/audit", "/api/v1/register")):
-            message = ("Supply a username of 3 to 64 letters, digits, dots, dashes or underscores, a password of up to "
-                       "256 characters, a role of viewer, operator or admin, and query values within their limits.")
+        elif path.startswith(("/api/v1/users", "/api/v1/me", "/api/v1/audit")):
+            message = ("Supply a valid email address, a password of up to 256 characters, a role of viewer, operator "
+                       "or admin, and query values within their limits.")
         if request.url.path in {"/api/v1/workflows/run", "/api/v1/workflows/supervised/run", "/api/v1/workflows/research/run",
                                 "/api/v1/workflows/research/stream", "/api/v1/runs"} and request.method == "POST":
             message = "Supply an objective of 1 to 8000 characters and optionally a positive integer max_tasks."

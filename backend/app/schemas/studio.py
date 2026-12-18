@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from app.schemas.accounts import Email, Password
 from app.schemas.workflow import StrictRecord, TaskID, WorkflowRunRequest
 
 ApprovalPolicy = Literal["none", "network", "always"]
@@ -104,5 +105,5 @@ class Decision(Body):
 
 
 class Registration(Body):
-    username: Annotated[str, StringConstraints(strict=True, pattern=r"^[A-Za-z0-9._-]{3,64}$")]
-    password: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=256)]
+    username: Email
+    password: Password

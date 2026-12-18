@@ -24,6 +24,14 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 031 · Email sign-up, first account is admin
+
+0.13.0. The owner asked to create an account with an email and password, then sign in with the same two. The `username` field of the API now holds an email address for new accounts, so the database, sessions and audit keep their shape and no migration is needed. Accounts made earlier keep their plain usernames and still sign in.
+
+Sign-up is on by default, because Orchiraa runs on one PC and needs no shared token to get started. The first account becomes an admin, so a fresh install needs no token to manage itself. The check and the insert run with no await between them, so two sign-ups cannot both be first. Later accounts get `ORCHIRAA_REGISTRATION_ROLE`, operator by default: they run research and approve tool calls but cannot manage accounts, templates or agent guidance. Before a public deployment, set it to viewer or turn sign-up off, and create the admin account before the server is reachable.
+
+Emails are checked by pattern only. Nothing confirms that the person owns the address, because Orchiraa sends no mail.
+
 ## 030 · Workflow templates, agent guidance and approvals
 
 The owner's product blueprint asked for a workflow builder, an agent studio and a human approval center. Each configures the one research graph rather than adding new graphs. A template chooses the tools, the task limit, the revision allowance and an approval rule; the graph's order and its checks stay fixed, so every template keeps the evidence and verification guarantees. Guidance is text an admin adds after an agent's instruction. It cannot replace the instruction, the schema or the validation, and only admins set it because it reaches every later run.

@@ -9,15 +9,15 @@ const form = (page: Page) => page.getByRole("form", { name: "Sign in" });
 
 async function signIn(page: Page, token = TOKEN) {
   await page.waitForURL(/\/sign-in/);
-  await form(page).getByRole("button", { name: /^Use (the access token|a username and password)$/ }).waitFor();
+  await form(page).getByRole("button", { name: /^Use (the access token|an email and password)$/ }).waitFor();
   const toggle = form(page).getByRole("button", { name: "Use the access token" });
   if (await toggle.isVisible()) await toggle.click();
   await page.getByLabel("Access token").fill(token);
   await form(page).getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
-async function signInAs(page: Page, username: string, password: string) {
-  await page.getByLabel("Username").fill(username);
+async function signInAs(page: Page, email: string, password: string) {
+  await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await form(page).getByRole("button", { name: "Sign in", exact: true }).click();
 }
@@ -159,10 +159,10 @@ test("asks for the token, rejects a wrong one and signs out", async ({ page }) =
 
 test("a viewer reads runs but cannot start them", async ({ page }) => {
   await page.goto("/sign-in");
-  await signInAs(page, "vera", "wrong-password");
-  await expect(alert(page, "That username or password is not correct.")).toBeVisible();
-  await signInAs(page, "vera", "viewer-password");
-  await expect(page.getByTestId("account")).toHaveText("vera, viewer");
+  await signInAs(page, "vera@example.com", "wrong-password");
+  await expect(alert(page, "That email or password is not correct.")).toBeVisible();
+  await signInAs(page, "vera@example.com", "viewer-password");
+  await expect(page.getByTestId("account")).toHaveText("vera@example.com, viewer");
   await page.getByRole("link", { name: "Playground" }).click();
   await expect(page.getByRole("button", { name: "Run research" })).toBeDisabled();
   await expect(page.getByText("Ask an admin for the operator role")).toBeVisible();
@@ -178,16 +178,16 @@ test("an admin adds an account, changes its role and sees the audit log", async 
   await open(page, "/settings");
   await expect(page.getByTestId("account")).toHaveText("Access token, admin");
   const create = page.getByRole("form", { name: "New account" });
-  await create.getByLabel("Username").fill("otto");
+  await create.getByLabel("Email").fill("otto@example.com");
   await create.getByLabel("Password").fill("short");
   await create.getByRole("button", { name: "Add account" }).click();
   await expect(alert(page, "12 to 256 characters")).toBeVisible();
   await create.getByLabel("Password").fill("operator-password");
   await create.getByLabel("Role").selectOption("operator");
   await create.getByRole("button", { name: "Add account" }).click();
-  await expect(page.getByRole("list", { name: "Accounts" })).toContainText("otto");
-  await page.getByLabel("Role of otto").selectOption("viewer");
-  await expect(page.getByLabel("Role of otto")).toHaveValue("viewer");
+  await expect(page.getByRole("list", { name: "Accounts" })).toContainText("otto@example.com");
+  await page.getByLabel("Role of otto@example.com").selectOption("viewer");
+  await expect(page.getByLabel("Role of otto@example.com")).toHaveValue("viewer");
   await page.getByRole("button", { name: "Refresh" }).click();
   await expect(page.getByRole("list", { name: "Audit log" })).toContainText("user.updated");
 });
@@ -231,13 +231,13 @@ test("uploads, lists and deletes a document", async ({ page }) => {
   await expect(page.getByText("No documents yet.")).toBeVisible();
 });
 
-test("a new visitor creates a viewer account", async ({ page }) => {
+test("a new visitor signs up with an email, then signs in with it", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /Multiple agents\./ })).toBeVisible();
   await page.getByRole("link", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: "Create account" }).click();
   const signUp = page.getByRole("form", { name: "Create account" });
-  await signUp.getByLabel("Username").fill("newcomer");
+  await signUp.getByLabel("Email").fill("Newcomer@Example.com");
   await signUp.getByLabel("Password", { exact: true }).fill("a long password!");
   await signUp.getByLabel("Repeat the password").fill("a different one!");
   await signUp.getByRole("button", { name: "Create account" }).click();
@@ -245,8 +245,22 @@ test("a new visitor creates a viewer account", async ({ page }) => {
   await signUp.getByLabel("Repeat the password").fill("a long password!");
   await signUp.getByRole("button", { name: "Create account" }).click();
   await page.waitForURL(/\/dashboard$/);
-  await expect(page.getByTestId("account")).toHaveText("newcomer, viewer");
+  // An admin made an account before, so this one is an operator.
+  await expect(page.getByTestId("account")).toHaveText("newcomer@example.com, operator");
   await expect(page.getByRole("heading", { name: "Welcome back, newcomer" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.waitForURL(/\/sign-in/);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await signUp.getByLabel("Email").fill("newcomer@example.com");
+  await signUp.getByLabel("Password", { exact: true }).fill("another long one!");
+  await signUp.getByLabel("Repeat the password").fill("another long one!");
+  await signUp.getByRole("button", { name: "Create account" }).click();
+  await expect(alert(page, "An account with this email already exists.")).toBeVisible();
+  await page.getByRole("button", { name: "Sign in", exact: true }).first().click();
+  await signInAs(page, "newcomer@example.com", "a long password!");
+  await page.waitForURL(/\/dashboard$/);
+  await expect(page.getByTestId("account")).toHaveText("newcomer@example.com, operator");
 });
 
 test("a template pauses its run until an operator approves", async ({ page }) => {

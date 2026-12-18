@@ -47,7 +47,7 @@ export default function Dashboard() {
 
   return (
     <>
-      <PageHeader title={`Welcome back${me?.username ? `, ${me.username}` : ""}`}
+      <PageHeader title={`Welcome back${me?.username ? `, ${me.username.split("@")[0]}` : ""}`}
         description="Run multi-agent research, analyze documents and read verified reports." />
 
       <ul className="grid gap-4 md:grid-cols-3">

@@ -5,7 +5,7 @@ Runs research workflows and shows each agent step, the evidence and the cited re
 | Screen | Path | What it does |
 | --- | --- | --- |
 | Landing | `/` | Introduces Orchiraa and links to sign-in |
-| Sign in | `/sign-in` | Username and password, the access token, or a new viewer account when sign-up is on |
+| Sign in | `/sign-in` | Email and password, the access token, or a new account from an email and password when sign-up is on |
 | Dashboard | `/dashboard` | Quick actions, a one-line run box, totals and recent runs |
 | Playground | `/playground` | Objective, examples, template and task limit |
 | Live monitor | `/monitor?run=` | Status, workflow map, steps, plan, cancel and approval |

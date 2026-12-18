@@ -46,7 +46,7 @@ export function Users() {
   return (
     <div className="space-y-4">
       <form onSubmit={create} className="flex flex-wrap items-center gap-3" aria-label="New account">
-        <input aria-label="Username" placeholder="Username" autoComplete="off" value={username} maxLength={64}
+        <input aria-label="Email" placeholder="Email" type="email" autoComplete="off" value={username} maxLength={254}
           onChange={(event) => setUsername(event.target.value)} />
         <input aria-label="Password" placeholder="Password, 12 or more characters" type="password"
           autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />

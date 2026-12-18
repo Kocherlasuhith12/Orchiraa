@@ -72,19 +72,19 @@ def test_every_route_states_a_role():
 async def test_roles_limit_what_each_account_can_do(clean_environment):
     async with server() as client:
         owner = client(headers=AUTH)
-        for name, role in [("vera", "viewer"), ("otto", "operator"), ("ada", "admin")]:
+        for name, role in [("vera@example.com", "viewer"), ("otto@example.com", "operator"), ("ada@example.com", "admin")]:
             await make_user(owner, name, role)
-        viewer, operator, admin = [await signed_in(client, n) for n in ("vera", "otto", "ada")]
+        viewer, operator, admin = [await signed_in(client, n) for n in ("vera@example.com", "otto@example.com", "ada@example.com")]
         me = (await viewer.get("/api/v1/me")).json()
-        assert me["kind"] == "user" and me["username"] == "vera" and me["role"] == "viewer"
+        assert me["kind"] == "user" and me["username"] == "vera@example.com" and me["role"] == "viewer"
         assert (await owner.get("/api/v1/me")).json() == {"kind": "token", "user_id": None, "username": None,
                                                           "role": "admin"}
         cases = [("GET", "/api/v1/runs", None), ("GET", "/api/v1/documents", None), ("GET", "/api/v1/tools", None),
                  ("POST", "/api/v1/runs", {"objective": "Calculate", "max_tasks": 1}),
                  ("GET", "/api/v1/users", None), ("GET", "/api/v1/audit", None)]
-        expected = {"vera": [200, 200, 200, 403, 403, 403], "otto": [200, 200, 200, 202, 403, 403],
-                    "ada": [200, 200, 200, 409, 200, 200]}
-        for name, session in zip(("vera", "otto", "ada"), (viewer, operator, admin)):
+        expected = {"vera@example.com": [200, 200, 200, 403, 403, 403], "otto@example.com": [200, 200, 200, 202, 403, 403],
+                    "ada@example.com": [200, 200, 200, 409, 200, 200]}
+        for name, session in zip(("vera@example.com", "otto@example.com", "ada@example.com"), (viewer, operator, admin)):
             got = [(await session.request(m, p, json=b)).status_code for m, p, b in cases]
             # The operator's run still holds the only model slot, so the admin's run is refused as busy.
             assert got == expected[name], (name, got)
@@ -99,8 +99,8 @@ async def test_roles_limit_what_each_account_can_do(clean_environment):
 async def test_sessions_end_on_sign_out_revocation_and_account_changes(clean_environment):
     async with server() as client:
         owner = client(headers=AUTH)
-        user = await make_user(owner, "otto", "operator")
-        first, second = await signed_in(client, "otto"), await signed_in(client, "otto")
+        user = await make_user(owner, "otto@example.com", "operator")
+        first, second = await signed_in(client, "otto@example.com"), await signed_in(client, "otto@example.com")
         stolen = first.cookies[COOKIE]
 
         # Sign out ends the session on the server, so a copied cookie stops working too.
@@ -110,22 +110,22 @@ async def test_sessions_end_on_sign_out_revocation_and_account_changes(clean_env
         assert (await second.get("/api/v1/runs")).status_code == 200
 
         # Sign out everywhere ends every session of the account.
-        third = await signed_in(client, "otto")
+        third = await signed_in(client, "otto@example.com")
         assert (await second.post("/api/v1/session/revoke", json={})).status_code == 204
         assert (await third.get("/api/v1/runs")).status_code == 401
 
         # A role change applies at once: the account signs in again with its new role.
-        session = await signed_in(client, "otto")
+        session = await signed_in(client, "otto@example.com")
         changed = await owner.patch(f"/api/v1/users/{user['user_id']}", json={"role": "viewer"})
         assert changed.status_code == 200 and changed.json()["role"] == "viewer"
         assert (await session.get("/api/v1/runs")).status_code == 401
-        session = await signed_in(client, "otto")
+        session = await signed_in(client, "otto@example.com")
         assert (await session.post("/api/v1/runs", json={"objective": "x"})).status_code == 403
 
         # A disabled account cannot sign in, and its sessions end.
         await owner.patch(f"/api/v1/users/{user['user_id']}", json={"disabled": True})
         assert (await session.get("/api/v1/runs")).status_code == 401
-        refused = await client().post("/api/v1/session", json={"username": "otto", "password": PASSWORD})
+        refused = await client().post("/api/v1/session", json={"username": "otto@example.com", "password": PASSWORD})
         assert refused.status_code == 401 and refused.json()["error"]["code"] == "invalid_credentials"
         await owner.patch(f"/api/v1/users/{user['user_id']}", json={"disabled": False})
         assert (await owner.delete(f"/api/v1/users/{user['user_id']}")).status_code == 204
@@ -144,39 +144,42 @@ async def test_password_rules_and_own_password_change(clean_environment):
         owner = client(headers=AUTH)
         for body, code in [({"username": "ab", "password": PASSWORD, "role": "viewer"}, "invalid_request"),
                            ({"username": "bad name", "password": PASSWORD, "role": "viewer"}, "invalid_request"),
-                           ({"username": "carol", "password": PASSWORD, "role": "owner"}, "invalid_request"),
-                           ({"username": "carol", "password": "short", "role": "viewer"}, "weak_password"),
-                           ({"username": "carolcarolcarol", "password": "CAROLCAROLCAROL", "role": "viewer"},
-                            "weak_password")]:
+                           ({"username": "carol@example.com", "password": PASSWORD, "role": "owner"}, "invalid_request"),
+                           ({"username": "carol@example.com", "password": "short", "role": "viewer"}, "weak_password"),
+                           ({"username": "carol@example.com", "password": "CAROL@EXAMPLE.COM", "role": "viewer"},
+                            "weak_password"),
+                           ({"username": "carol@example", "password": PASSWORD, "role": "viewer"}, "invalid_request"),
+                           ({"username": "carol@@example.com", "password": PASSWORD, "role": "viewer"},
+                            "invalid_request")]:
             response = await owner.post("/api/v1/users", json=body)
             assert response.json()["error"]["code"] == code, body
             assert PASSWORD not in response.text
-        await make_user(owner, "carol", "viewer")
-        taken = await owner.post("/api/v1/users", json={"username": "CAROL", "password": PASSWORD, "role": "viewer"})
+        await make_user(owner, "carol@example.com", "viewer")
+        taken = await owner.post("/api/v1/users", json={"username": "CAROL@example.com", "password": PASSWORD, "role": "viewer"})
         assert taken.status_code == 409 and taken.json()["error"]["code"] == "username_taken"
 
-        session = await signed_in(client, "Carol")
+        session = await signed_in(client, "Carol@example.com")
         wrong = await session.post("/api/v1/me/password", json={"current_password": "nope", "new_password": "x" * 12})
         assert wrong.json()["error"]["code"] == "invalid_credentials"
         assert (await session.post("/api/v1/me/password", json={"current_password": PASSWORD,
                                                                  "new_password": "a new long password"})).status_code == 204
         # The browser that changed it stays signed in. The old password no longer works.
         assert (await session.get("/api/v1/me")).status_code == 200
-        old = await client().post("/api/v1/session", json={"username": "carol", "password": PASSWORD})
+        old = await client().post("/api/v1/session", json={"username": "carol@example.com", "password": PASSWORD})
         assert old.status_code == 401
-        await signed_in(client, "carol", "a new long password")
+        await signed_in(client, "carol@example.com", "a new long password")
         # The token has no password to change.
         assert (await owner.post("/api/v1/me/password", json={"current_password": "a", "new_password": "b"})).status_code == 403
 
         # Wrong passwords and unknown names count toward the same lockout.
         guest = client()
-        for name in ["carol", "nobody"]:
+        for name in ["carol@example.com", "nobody@example.com"]:
             assert (await guest.post("/api/v1/session", json={"username": name, "password": "wrong"})).status_code == 401
-        locked = await guest.post("/api/v1/session", json={"username": "carol", "password": "wrong"})
-        locked = await guest.post("/api/v1/session", json={"username": "carol", "password": "a new long password"})
+        locked = await guest.post("/api/v1/session", json={"username": "carol@example.com", "password": "wrong"})
+        locked = await guest.post("/api/v1/session", json={"username": "carol@example.com", "password": "a new long password"})
         assert locked.status_code == 429 and locked.json()["error"]["code"] == "too_many_attempts"
 
-        for body in [{"token": TOKEN, "username": "carol", "password": PASSWORD}, {"username": "carol"}, {}]:
+        for body in [{"token": TOKEN, "username": "carol@example.com", "password": PASSWORD}, {"username": "carol@example.com"}, {}]:
             assert (await client().post("/api/v1/session", json=body)).status_code == 422
 
 
@@ -188,17 +191,17 @@ async def test_audit_records_metadata_and_only_admins_read_it(clean_environment)
     try:
         async with server(audit_max_events=100) as client:
             owner = client(headers=AUTH)
-            await make_user(owner, "vera", "viewer")
-            viewer = await signed_in(client, "vera")
+            await make_user(owner, "vera@example.com", "viewer")
+            viewer = await signed_in(client, "vera@example.com")
             await viewer.post("/api/v1/runs", json={"objective": "secret objective"})
-            await client().post("/api/v1/session", json={"username": "vera", "password": "typed-secret-password"})
+            await client().post("/api/v1/session", json={"username": "vera@example.com", "password": "typed-secret-password"})
             await client().get("/api/v1/runs", headers={"Authorization": "Bearer wrong-token-value"})
             await viewer.delete("/api/v1/session")
             log = (await owner.get("/api/v1/audit")).json()["events"]
             seen = [(e["event"], e["outcome"], e["actor"]) for e in reversed(log)]
-            assert seen == [("user.created", "success", "api-token"), ("sign_in", "success", "vera"),
-                            ("access", "denied", "vera"), ("sign_in", "failure", "vera"),
-                            ("authentication", "failure", None), ("sign_out", "success", "vera")]
+            assert seen == [("user.created", "success", "api-token"), ("sign_in", "success", "vera@example.com"),
+                            ("access", "denied", "vera@example.com"), ("sign_in", "failure", "vera@example.com"),
+                            ("authentication", "failure", None), ("sign_out", "success", "vera@example.com")]
             assert log[3]["target"] == "POST /api/v1/runs" and log[3]["detail"] == {"required": "operator"}
             assert all(e["client"] and e["request_id"] for e in log)
             page = (await owner.get("/api/v1/audit", params={"limit": 2, "before": log[1]["id"]})).json()["events"]
@@ -246,8 +249,8 @@ async def test_security_headers(clean_environment):
 async def test_api_docs_follow_the_environment(clean_environment, environment, docs, anonymous, viewer, admin):
     async with server(environment=environment, api_docs=docs) as client:
         owner = client(headers=AUTH)
-        await make_user(owner, "vera", "viewer")
-        reader = await signed_in(client, "vera")
+        await make_user(owner, "vera@example.com", "viewer")
+        reader = await signed_in(client, "vera@example.com")
         for path in ["/docs", "/openapi.json"]:
             assert (await client().get(path)).status_code == anonymous, path
             assert (await reader.get(path)).status_code == viewer, path

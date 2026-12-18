@@ -142,27 +142,65 @@ async def test_network_policy_asks_only_for_network_tools(clean_environment):
         assert (await client.get("/api/v1/approvals")).json()["approvals"] == []
 
 
-async def test_self_registration_creates_signed_in_viewers(clean_environment):
-    async with server(Script()) as client:
-        guest = httpx.AsyncClient(transport=client._transport, base_url="http://api.test")
+def guest_of(client):
+    return httpx.AsyncClient(transport=client._transport, base_url="http://api.test")
+
+
+async def test_sign_up_with_an_email_then_sign_in_with_it(clean_environment):
+    secret = "a long password!"
+    async with server(Script(), self_registration=False) as client:
+        guest = guest_of(client)
         assert (await guest.get("/health")).json()["registration"] is False
-        off = await guest.post("/api/v1/register", json={"username": "newbie", "password": "a long password!"})
+        off = await guest.post("/api/v1/register", json={"username": "first@example.com", "password": secret})
         assert off.status_code == 403 and off.json()["error"]["code"] == "registration_disabled"
-    async with server(Script(), self_registration=True, sign_in_attempts=3) as client:
-        guest = httpx.AsyncClient(transport=client._transport, base_url="http://api.test")
+    # Sign-up is on unless turned off.
+    async with server(Script(), sign_in_attempts=10) as client:
+        guest = guest_of(client)
         assert (await guest.get("/health")).json()["registration"] is True
-        weak = await guest.post("/api/v1/register", json={"username": "newbie", "password": "short"})
+        for name in ["newbie", "a@b", "two@@example.com", "spaced name@example.com", "x" * 65 + "@example.com"]:
+            bad = await guest.post("/api/v1/register", json={"username": name, "password": secret})
+            assert bad.status_code == 422 and bad.json()["error"]["message"].startswith("Enter a valid email"), name
+        weak = await guest.post("/api/v1/register", json={"username": "first@example.com", "password": "short"})
         assert weak.json()["error"]["code"] == "weak_password"
-        made = await guest.post("/api/v1/register", json={"username": "newbie", "password": "a long password!"})
+
+        # The first account becomes an administrator, stored in lower case.
+        made = await guest.post("/api/v1/register", json={"username": " First@Example.COM ", "password": secret})
         assert made.status_code == 204 and COOKIE in made.cookies
-        me = (await guest.get("/api/v1/me")).json()
-        assert me["role"] == "viewer" and me["username"] == "newbie"
-        assert (await guest.post(PATH, json={"objective": "x"})).status_code == 403
-        third = await guest.post("/api/v1/register", json={"username": "NEWBIE", "password": "a long password!"})
-        assert third.json()["error"]["code"] == "username_taken"
-        locked = await guest.post("/api/v1/register", json={"username": "fourth", "password": "a long password!"})
-        assert locked.status_code == 429
-        # The lockout covers this client's token too, so read the log directly.
+        assert (await guest.get("/api/v1/me")).json() | {"user_id": None} == {
+            "kind": "user", "user_id": None, "username": "first@example.com", "role": "admin"}
+        await guest.delete("/api/v1/session")
+        assert (await guest.get("/api/v1/me")).status_code == 401
+        wrong = await guest.post("/api/v1/session", json={"username": "first@example.com", "password": "not it at all"})
+        assert wrong.status_code == 401 and wrong.json()["error"]["message"] == "The email or password is not correct."
+        again = await guest.post("/api/v1/session", json={"username": "FIRST@example.com", "password": secret})
+        assert again.status_code == 204 and (await guest.get("/api/v1/users")).status_code == 200
+
+        # Later accounts get the registration role, operator by default: they run research but manage nothing.
+        later = guest_of(client)
+        assert (await later.post("/api/v1/register", json={"username": "second@example.com", "password": secret})
+                ).status_code == 204
+        assert (await later.get("/api/v1/me")).json()["role"] == "operator"
+        assert (await later.post(PATH, json={"objective": "Calculate", "max_tasks": 1})).status_code == 202
+        assert (await later.get("/api/v1/users")).status_code == 403
+        taken = await later.post("/api/v1/register", json={"username": "Second@Example.com", "password": secret})
+        assert taken.status_code == 409 and taken.json()["error"]["code"] == "username_taken"
         audit = client.manager.store.db.execute("SELECT event, outcome, target, detail FROM audit").fetchall()
-        assert ("user.registered", "success") in [row[:2] for row in audit]
-        assert "a long password" not in json.dumps(audit)
+        assert [json.loads(row[3])["role"] for row in audit if row[0] == "user.registered"] == ["admin", "operator"]
+        assert secret not in json.dumps(audit)
+
+
+async def test_sign_up_role_and_limit_are_configurable(clean_environment):
+    secret = "a long password!"
+    async with server(Script(), registration_role="viewer", sign_in_attempts=3) as client:
+        roles = []
+        for name in ["one", "two"]:
+            guest = guest_of(client)
+            assert (await guest.post("/api/v1/register", json={"username": f"{name}@example.com", "password": secret})
+                    ).status_code == 204
+            roles.append((await guest.get("/api/v1/me")).json()["role"])
+        assert roles == ["admin", "viewer"]
+        # Every attempt counts against the client, so one address cannot create accounts in bulk.
+        weak = await guest_of(client).post("/api/v1/register", json={"username": "three@example.com", "password": "x"})
+        assert weak.json()["error"]["code"] == "weak_password"
+        locked = await guest_of(client).post("/api/v1/register", json={"username": "four@example.com", "password": secret})
+        assert locked.status_code == 429

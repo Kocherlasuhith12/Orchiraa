@@ -4,7 +4,7 @@
 
 **Multiple Agents. One Intelligence.**
 
-Orchiraa 0.12.0 adds a fifteen-screen dashboard with a workflow builder, an agent studio and human approval of tool calls, plus optional self sign-up. 0.11.0 added accounts with viewer, operator and admin roles, revocable sessions and an audit log. It lets research cite documents you upload and recall the reports of earlier runs. It runs on Ollama or any local server with the OpenAI chat completions API, reports the tokens each run used as the provider measured them, and can send OpenTelemetry traces to a local Jaeger. It requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local inference with read-only tools and returns the captured evidence alongside the report.
+Orchiraa 0.13.0 lets you create an account with an email and password and sign in with them; the first account becomes the admin. 0.12.0 added a fifteen-screen dashboard with a workflow builder, an agent studio and human approval of tool calls. 0.11.0 added accounts with viewer, operator and admin roles, revocable sessions and an audit log. It lets research cite documents you upload and recall the reports of earlier runs. It runs on Ollama or any local server with the OpenAI chat completions API, reports the tokens each run used as the provider measured them, and can send OpenTelemetry traces to a local Jaeger. It requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local inference with read-only tools and returns the captured evidence alongside the report.
 
 ## Start from the folder open in Antigravity
 
@@ -147,7 +147,7 @@ The access token always works and acts as an admin. To add people, sign in to th
 * **operator** also runs research and uploads or deletes documents.
 * **admin** also manages accounts and reads the audit log.
 
-To let people create their own accounts, set `ORCHIRAA_SELF_REGISTRATION=true`. The sign-in page then offers **Create account**. New accounts are viewers; an admin grants other roles. Each attempt counts against the client's sign-in limit.
+The sign-in page offers **Create account**: an email address and a password of 12 or more characters. Sign in later with the same email and password. The first account created becomes an admin; later ones become operators, or viewers with `ORCHIRAA_REGISTRATION_ROLE=viewer`. Each attempt counts against the client's sign-in limit. Set `ORCHIRAA_SELF_REGISTRATION=false` to let only admins add accounts. Before the server is reachable by others, create your own account first.
 
 Changing an account's role, password or disabled state signs it out everywhere, so the change applies at once. "Sign out everywhere" in **Settings** ends all your own sessions. Each account can change its own password. The Audit log panel shows sign-ins, failures, denied actions, account changes, runs and document changes, without any passwords, tokens or content.
 
@@ -223,7 +223,8 @@ Process environment variables take precedence over root `.env`. Copy the example
 | ORCHIRAA_ENVIRONMENT | development | `development` or `production`. Compose sets `production`. Decides the API docs default |
 | ORCHIRAA_API_DOCS | from the environment | `public`, `admin` or `off`. Unset: `public` in development, `off` in production |
 | ORCHIRAA_AUDIT_MAX_EVENTS | 10000 | Audit events kept, 100–1000000 |
-| ORCHIRAA_SELF_REGISTRATION | false | Let anyone who reaches the API create a viewer account |
+| ORCHIRAA_SELF_REGISTRATION | true | Let anyone who reaches the API create an account with an email address. The first becomes an admin |
+| ORCHIRAA_REGISTRATION_ROLE | operator | Role of later sign-ups: `operator` or `viewer` |
 | ORCHIRAA_APPROVAL_TIMEOUT_SECONDS | 900 | How long a run waits for approval of its tool calls, up to 86400. The wait holds the model slot |
 | ORCHIRAA_EMBED_MODEL | none | Embedding model on the configured provider, such as nomic-embed-text. Unset turns documents and memory off |
 | ORCHIRAA_KNOWLEDGE_MAX_UPLOAD_BYTES | 2097152 | Largest upload, 1 KiB–8 MiB |

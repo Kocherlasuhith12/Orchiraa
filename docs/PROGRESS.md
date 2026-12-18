@@ -1,4 +1,17 @@
-# Phase 09 · Product dashboard and workflow studio · 0.12.0
+# Phase 09 · Product dashboard and workflow studio · 0.13.0
+
+## Email sign-up and sign-in · 2026-12-18
+
+See decision 031. The owner could not sign in to the deployed 0.12.0: no account existed, sign-up was off, and usernames could not be email addresses. New accounts now use an email and a password of 12 or more characters, and sign in with the same two. Sign-up is on by default. The first account becomes an admin, and later ones become operators (`ORCHIRAA_REGISTRATION_ROLE`). The API keeps the `username` field, so no schema change or migration is needed. The sign-in page, the admin's new-account form and the dashboard greeting use the email.
+
+| Check | Result |
+| --- | --- |
+| Backend suite | 298 passed, 7 live skipped. `test_studio.py` replaces the sign-up test with two: sign-up off, invalid and weak input, the first account as admin in lower case, sign-out and sign-in again with the same email, a later operator who can start a run but not list accounts, a taken email, the roles in the audit log, a viewer registration role and the attempt limit. `test_accounts.py` uses email addresses and rejects malformed ones |
+| Dashboard | typecheck and lint clean, 21 browser tests passed. The sign-up test now signs out, is refused a second account on the same email, and signs in again |
+| Deploy | `deploy.ps1 -AllowDirty` deployed `11c79444d7c5-dirty-20261218214827` over 0.12.0, backed up 5 runs, exit 0 in 71 s. `/health` reported 0.13.0 with registration on |
+| Owner account | Created through `POST /api/v1/register` on the deployed backend as the first account. A new session then signed in with the same email and password, `/api/v1/me` reported admin, and it was the only account |
+
+Commit and redeploy from the clean commit, so the running tag carries no `-dirty` suffix.
 
 ## Fifteen screens, templates, agent guidance and approvals · 2026-12-18
 

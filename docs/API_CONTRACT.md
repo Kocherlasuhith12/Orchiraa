@@ -1,4 +1,4 @@
-# HTTP API · 0.12.0
+# HTTP API · 0.13.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless, except saved runs (0.6.0).
 
@@ -9,7 +9,7 @@ Every route except `GET /health` and `/api/v1/session` needs credentials. The AP
 * `Authorization: Bearer <ORCHIRAA_API_TOKEN>`, for scripts. The token acts as an admin without an account.
 * The `orchiraa_session` cookie from `POST /api/v1/session`, for browsers.
 
-`POST /api/v1/session` takes `{"token": "..."}` or `{"username": "...", "password": "..."}` as JSON. Success returns **204** and sets a session cookie: HttpOnly, SameSite=Strict, Path=/, for `ORCHIRAA_SESSION_HOURS` (default 12), and Secure over HTTPS. A wrong token returns **401** `invalid_token`; a wrong username, password or a disabled account returns **401** `invalid_credentials`. Both count toward the sign-in lockout. Sessions are random values kept on the server as SHA-256 hashes, so they survive restarts and can be ended.
+`POST /api/v1/session` takes `{"token": "..."}` or `{"username": "<email>", "password": "..."}` as JSON. Success returns **204** and sets a session cookie: HttpOnly, SameSite=Strict, Path=/, for `ORCHIRAA_SESSION_HOURS` (default 12), and Secure over HTTPS. A wrong token returns **401** `invalid_token`; a wrong username, password or a disabled account returns **401** `invalid_credentials`. Both count toward the sign-in lockout. Sessions are random values kept on the server as SHA-256 hashes, so they survive restarts and can be ended.
 
 | Route | Role | Result |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ Every route except `GET /health` and `/api/v1/session` needs credentials. The AP
 | `DELETE /api/v1/users/{user_id}` | admin | **204**. **404** `user_not_found` |
 | `GET /api/v1/audit?limit=100&before=<id>` | admin | `{"events": [...]}`, newest first, limit 1–500 |
 
-Usernames are 3–64 letters, digits, dots, dashes or underscores. Passwords are 12–256 characters and differ from the username, else **422** `weak_password`. Passwords are stored as salted scrypt hashes.
+Since 0.13.0 the `username` of a new account is its email address: up to 64 letters, digits or `._%+-`, an `@`, then a domain with at least one dot, at most 254 characters in all. Surrounding spaces are removed and it is stored in lower case. Sign-in matches it without regard to case, and still accepts the plain usernames of accounts made before 0.13.0. Passwords are 12–256 characters and differ from the email address, else **422** `weak_password`. Passwords are stored as salted scrypt hashes.
 
 Roles, each including the one before: **viewer** reads runs, events, documents, tools and status. **operator** also starts and cancels runs, runs the model routes, and uploads or deletes documents. **admin** also manages accounts and reads the audit log. A role too low returns **403** `forbidden`. Every route declares its role, and a test fails if one does not.
 
@@ -64,10 +64,10 @@ Research `step_completed` events and each `agent_execution_trace` entry carry th
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.12.0","registration":false}
+{"status":"ok","version":"0.13.0","registration":true}
 ```
 
-`registration` (0.12.0) says whether `POST /api/v1/register` accepts new accounts.
+`registration` (0.12.0) says whether `POST /api/v1/register` accepts new accounts. It is true unless `ORCHIRAA_SELF_REGISTRATION=false` (0.13.0).
 
 ## GET /api/v1/system/status
 
@@ -336,7 +336,7 @@ Schema version 5. Templates and guidance apply to saved runs only. The direct wo
 | `PUT /api/v1/agents/{name}` | admin | `{"guidance": "..."}`, up to 600 characters. An empty string removes it. **404** `agent_not_found` |
 | `GET /api/v1/approvals?status=pending&limit=50` | viewer | `{"approvals": [...]}`, newest first. status pending, approved, rejected or expired; limit 1–200 |
 | `POST /api/v1/approvals/{id}` | operator | `{"decision": "approve" \| "reject"}`. Returns the decided request. **409** `approval_not_pending` once decided |
-| `POST /api/v1/register` | none | `{"username", "password"}`. Creates a viewer and returns **204** with a session cookie. **403** `registration_disabled` unless `ORCHIRAA_SELF_REGISTRATION=true`. Every attempt counts against the client's sign-in limit, so **429** `too_many_attempts` follows after `ORCHIRAA_SIGN_IN_ATTEMPTS` attempts. Same username and password rules as accounts |
+| `POST /api/v1/register` | none | `{"username": "<email>", "password"}`. Creates an account and returns **204** with a session cookie. Since 0.13.0 the first account of all becomes an admin and later ones get `ORCHIRAA_REGISTRATION_ROLE`, operator by default or viewer; the audit event records the role. An address that is not an email returns **422** `invalid_request`. **409** `username_taken` when the email is already used, case-insensitive. **403** `registration_disabled` when `ORCHIRAA_SELF_REGISTRATION=false`. Every attempt counts against the client's sign-in limit, so **429** `too_many_attempts` follows after `ORCHIRAA_SIGN_IN_ATTEMPTS` attempts. Same email and password rules as accounts |
 
 A template body:
 

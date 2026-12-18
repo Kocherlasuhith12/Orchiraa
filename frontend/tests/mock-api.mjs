@@ -31,7 +31,7 @@ const TOKEN = "mock-token-for-browser-tests-0123456789";
 let session = "";
 let me = null;
 // One viewer exists from the start, like an account an admin made earlier.
-const accounts = new Map([["v1", { user_id: "v1", username: "vera", password: "viewer-password", role: "viewer",
+const accounts = new Map([["v1", { user_id: "v1", username: "vera@example.com", password: "viewer-password", role: "viewer",
   disabled: false, created_at: "2026-12-18T00:00:00Z" }]]);
 const audit = [];
 const templates = new Map();
@@ -150,17 +150,24 @@ createServer(async (request, response) => {
   const url = new URL(request.url, "http://mock");
   let raw = "";
   for await (const chunk of request) raw += chunk;
-  if (url.pathname === "/health") return json(200, { status: "ok", version: "0.12.0", registration: true });
+  if (url.pathname === "/health") return json(200, { status: "ok", version: "0.13.0", registration: true });
   if (url.pathname === "/api/v1/register") {
-    const { username, password } = JSON.parse(raw);
-    if (password.length < 12) return refuse(422, "weak_password", "Use a password of 12 to 256 characters that differs from the username.");
-    if ([...accounts.values()].some((item) => item.username === username)) {
-      return refuse(409, "username_taken", "Another account already uses this username.");
+    const body = JSON.parse(raw);
+    const username = String(body.username ?? "").trim().toLowerCase();
+    const password = body.password;
+    if (!/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(username)) {
+      return refuse(422, "invalid_request", "Enter a valid email address and a password of up to 256 characters.");
     }
-    const item = { user_id: randomUUID(), username, password, role: "viewer", disabled: false, created_at: new Date().toISOString() };
+    if (password.length < 12) return refuse(422, "weak_password", "Use a password of 12 to 256 characters that differs from the email address.");
+    if ([...accounts.values()].some((item) => item.username === username)) {
+      return refuse(409, "username_taken", "Another account already uses this email address.");
+    }
+    // The first account becomes an admin; later ones are operators, as in the backend's default.
+    const role = accounts.size === 0 ? "admin" : "operator";
+    const item = { user_id: randomUUID(), username, password, role, disabled: false, created_at: new Date().toISOString() };
     accounts.set(item.user_id, item);
     session = randomUUID();
-    me = { kind: "user", user_id: item.user_id, username, role: "viewer" };
+    me = { kind: "user", user_id: item.user_id, username, role };
     response.writeHead(204, { "Set-Cookie": `session=${session}; HttpOnly; SameSite=Strict; Path=/` });
     return response.end();
   }
@@ -169,9 +176,9 @@ createServer(async (request, response) => {
     if (request.method === "DELETE") session = "";
     else if (body.token === "locked") return refuse(429, "too_many_attempts", "Too many wrong tokens. Wait before trying again.");
     else if (body.username !== undefined) {
-      const account = [...accounts.values()].find((item) => item.username === body.username);
+      const account = [...accounts.values()].find((item) => item.username === String(body.username).trim().toLowerCase());
       if (!account || account.password !== body.password || account.disabled) {
-        return refuse(401, "invalid_credentials", "The username or password is not correct.");
+        return refuse(401, "invalid_credentials", "The email or password is not correct.");
       }
       session = randomUUID();
       me = { kind: "user", user_id: account.user_id, username: account.username, role: account.role };
@@ -201,7 +208,7 @@ createServer(async (request, response) => {
     if (request.method === "GET") return json(200, { users: [...accounts.values()].map(shown) });
     if (request.method === "POST") {
       const { username, password, role } = JSON.parse(raw);
-      if (password.length < 12) return refuse(422, "weak_password", "Use a password of 12 to 256 characters that differs from the username.");
+      if (password.length < 12) return refuse(422, "weak_password", "Use a password of 12 to 256 characters that differs from the email address.");
       const item = { user_id: randomUUID(), username, password, role, disabled: false, created_at: new Date().toISOString() };
       accounts.set(item.user_id, item);
       record("user.created", item.user_id);

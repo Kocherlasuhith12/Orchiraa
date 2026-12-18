@@ -65,8 +65,10 @@ class Settings(BaseSettings):
     # public, admin (signed-in administrators only) or off. Unset follows the environment.
     api_docs: Literal["public", "admin", "off"] | None = None
     audit_max_events: int = Field(default=10000, ge=100, le=1000000)
-    # Off: only administrators create accounts. On: anyone who can reach the API may create a viewer account.
-    self_registration: bool = False
+    # On: anyone who can reach the API may create an account with an email address. The first account becomes
+    # an administrator; later ones get registration_role. Off: only administrators create accounts.
+    self_registration: bool = True
+    registration_role: Literal["viewer", "operator"] = "operator"
     # How long a run waits for an operator to approve its tool calls. The wait holds the run's model slot.
     approval_timeout_seconds: float = Field(default=900, gt=0, le=86400)
 

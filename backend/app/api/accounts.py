@@ -81,7 +81,10 @@ async def sign_in(body: SignIn, request: Request, accounts: Accounts) -> Respons
     code: {"model": ErrorResponse} for code in (403, 409, 413, 415, 422, 429, 503)
 })
 async def register(body: Registration, request: Request, accounts: Accounts) -> Response:
-    """Create a viewer account and sign it in, when self sign-up is on. An administrator grants other roles."""
+    """Create an account from an email address and sign it in, when self sign-up is on.
+
+    The first account becomes an administrator. Later ones get the configured registration role.
+    """
     if not request.app.state.settings.self_registration:
         raise StudioError("registration_disabled")
     guard = request.app.state.sign_in_guard
@@ -92,9 +95,10 @@ async def register(body: Registration, request: Request, accounts: Accounts) -> 
     # Every attempt counts against the client, so one address cannot create accounts in bulk.
     guard.failed(client)
     strong(body.username, body.password)
-    user = accounts.create_user(body.username, await hash_async(body.password), "viewer")
+    password_hash = await hash_async(body.password)
+    user = accounts.register_user(body.username, password_hash, request.app.state.settings.registration_role)
     principal = Principal(kind="user", role=user.role, user_id=user.user_id, username=user.username)
-    audit(request, "user.registered", "success", str(user.user_id), principal=principal)
+    audit(request, "user.registered", "success", str(user.user_id), principal=principal, role=user.role)
     response = Response(status_code=204)
     seconds = request.app.state.credentials.session_seconds
     cookie(response, request, accounts.open_session(principal, seconds), seconds)

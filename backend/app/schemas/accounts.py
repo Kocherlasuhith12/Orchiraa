@@ -9,7 +9,11 @@ from app.schemas.workflow import StrictRecord
 Role = Literal["viewer", "operator", "admin"]
 # Each role can do everything the roles before it can.
 RANK: dict[str, int] = {"viewer": 0, "operator": 1, "admin": 2}
-Username = Annotated[str, StringConstraints(strict=True, pattern=r"^[A-Za-z0-9._-]{3,64}$")]
+# New accounts sign in with an email address. It is stored in lower case in the username field.
+EMAIL_PATTERN = (r"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+                 r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$")
+Email = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, to_lower=True, max_length=254,
+                                         pattern=EMAIL_PATTERN)]
 Password = Annotated[str, StringConstraints(strict=True, min_length=1, max_length=256)]
 
 
@@ -18,7 +22,7 @@ class Request(BaseModel):
 
 
 class UserCreate(Request):
-    username: Username
+    username: Email
     password: Password
     role: Role
 

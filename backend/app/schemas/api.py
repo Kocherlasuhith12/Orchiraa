@@ -16,7 +16,8 @@ class SignIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     token: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=256)] | None = None
-    username: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=64)] | None = None
+    # An email address, or the plain username of an account made before 0.13.0.
+    username: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=254)] | None = None
     password: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=256)] | None = None
 
     @model_validator(mode="after")
