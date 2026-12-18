@@ -1,4 +1,4 @@
-# HTTP API · 0.14.0
+# HTTP API · 0.15.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless, except saved runs (0.6.0).
 
@@ -64,7 +64,7 @@ Research `step_completed` events and each `agent_execution_trace` entry carry th
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.14.0","registration":true}
+{"status":"ok","version":"0.15.0","registration":true}
 ```
 
 `registration` (0.12.0) says whether `POST /api/v1/register` accepts new accounts. It is true unless `ORCHIRAA_SELF_REGISTRATION=false` (0.13.0).
@@ -234,7 +234,7 @@ The HTTP server can reject invalid network traffic before the application receiv
 
 ## Research tools and workflows (0.4.0)
 
-`GET /api/v1/tools` returns a `tools` array with name, description, input_schema, available, network and permission for each registration. An illustrative catalog entry, projected to three fields, is `{"name":"calculator","available":true,"permission":"read_only"}`.
+`GET /api/v1/tools` returns a `tools` array with name, description, input_schema, available, network, enabled and permission for each registration. `enabled`, since 0.15.0, is false only when an administrator switched the tool off; `available` is false then too, or when the tool lacks its configuration. An illustrative catalog entry, projected to three fields, is `{"name":"calculator","available":true,"permission":"read_only"}`.
 
 | Tool | Accepted arguments | Returned evidence |
 | --- | --- | --- |
@@ -339,6 +339,7 @@ Schema version 5. Templates and guidance apply to saved runs only. The direct wo
 | `DELETE /api/v1/templates/{id}` | operator | **204**. Runs keep the name they started with |
 | `GET /api/v1/agents` | viewer | `{"agents": [...]}`: the six agents, the graph steps each runs, and its guidance |
 | `PUT /api/v1/agents/{name}` | admin | `{"guidance": "..."}`, up to 600 characters. An empty string removes it. **404** `agent_not_found` |
+| `PUT /api/v1/tools/{name}` | admin | Since 0.15.0. `{"enabled": true \| false}`, a JSON boolean. Returns the tool's catalog entry. A tool switched off has `enabled: false` and `available: false` in `GET /api/v1/tools`, and runs that start later cannot call it; runs already going keep their tools. The setting is saved, schema version 6, and audited as `tool.switched` with `{"enabled": ...}`. **404** `tool_not_found` |
 | `GET /api/v1/approvals?status=pending&limit=50` | viewer | `{"approvals": [...]}`, newest first. status pending, approved, rejected or expired; limit 1–200 |
 | `POST /api/v1/approvals/{id}` | operator | `{"decision": "approve" \| "reject"}`. Returns the decided request. **409** `approval_not_pending` once decided |
 | `POST /api/v1/register` | none | `{"username": "<email>", "password"}`. Creates an account and returns **204** with a session cookie. Since 0.13.0 the first account of all becomes an admin and later ones get `ORCHIRAA_REGISTRATION_ROLE`, operator by default or viewer; the audit event records the role. An address that is not an email returns **422** `invalid_request`. **409** `username_taken` when the email is already used, case-insensitive. **403** `registration_disabled` when `ORCHIRAA_SELF_REGISTRATION=false`. Every attempt counts against the client's sign-in limit, so **429** `too_many_attempts` follows after `ORCHIRAA_SIGN_IN_ATTEMPTS` attempts. Same email and password rules as accounts |

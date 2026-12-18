@@ -139,6 +139,18 @@ CREATE INDEX approvals_by_status ON approvals (status);
 PRAGMA user_version = 5;
 COMMIT;
 """
+# Version 6 (0.15.0) adds the switches an administrator uses to turn research tools off. No row means on.
+MIGRATE_5_TO_6 = """
+BEGIN;
+CREATE TABLE tool_settings (
+    tool TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by TEXT
+) WITHOUT ROWID;
+PRAGMA user_version = 6;
+COMMIT;
+"""
 COLUMNS = "run_id, objective, max_tasks, status, created_at, finished_at, token_usage, template_id, template_name"
 
 
@@ -180,7 +192,10 @@ class RunStore:
             if version == 4:
                 self.db.executescript(MIGRATE_4_TO_5)
                 version = 5
-            if version != 5:
+            if version == 5:
+                self.db.executescript(MIGRATE_5_TO_6)
+                version = 6
+            if version != 6:
                 raise RuntimeError("The run database was created by a different Orchiraa version.")
         except sqlite3.Error:
             self.db.close()

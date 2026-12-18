@@ -16,7 +16,7 @@ export class RunError extends Error {
 
 export type SystemStatus = { provider?: string; model: string; provider_status: string; model_status: string };
 export type ToolInfo = {
-  name: string; available: boolean; description?: string; network?: boolean; permission?: string;
+  name: string; available: boolean; enabled?: boolean; description?: string; network?: boolean; permission?: string;
   input_schema?: { properties?: Record<string, { type?: string; description?: string; maxLength?: number }>; required?: string[] };
 };
 export type Health = { version: string; registration: boolean };
@@ -98,6 +98,9 @@ export const deleteTemplate = async (id: string) =>
 export const listAgents = async () => (await get<{ agents: AgentProfile[] }>("/api/v1/agents")).agents;
 export const setGuidance = async (name: string, guidance: string) =>
   (await send("PUT", `/api/v1/agents/${encodeURIComponent(name)}`, { guidance })).json() as Promise<AgentProfile>;
+
+export const setTool = async (name: string, enabled: boolean) =>
+  (await send("PUT", `/api/v1/tools/${encodeURIComponent(name)}`, { enabled })).json() as Promise<ToolInfo>;
 
 export const listApprovals = async (status?: Approval["status"]) =>
   (await get<{ approvals: Approval[] }>(`/api/v1/approvals${status ? `?status=${status}` : ""}`)).approvals;

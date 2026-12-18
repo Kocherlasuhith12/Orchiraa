@@ -107,6 +107,7 @@ class ToolInfo(StrictRecord):
     input_schema: dict
     available: bool
     network: bool
+    enabled: bool = True
     permission: Literal["read_only"] = "read_only"
 
 
@@ -118,6 +119,7 @@ class Tool:
     execute: Callable[..., Awaitable[ToolResult]]
     network: bool = False
     available: bool = True
+    enabled: bool = True
     timeout: float = 15
     output_type: type[ToolResult] = ToolResult
 
@@ -144,6 +146,12 @@ class ToolRegistry:
         return ToolRegistry([entry if entry.name in allowed else replace(entry, available=False)
                              for entry in self.entries.values()])
 
+    def switched_off(self, names):
+        """The same tools, with every tool in names switched off by an administrator and so unavailable."""
+        off = set(names)
+        return ToolRegistry([replace(entry, enabled=False, available=False) if entry.name in off else entry
+                             for entry in self.entries.values()])
+
     def describe(self):
         return [ToolInfo(name=t.name, description=t.description, input_schema=t.input_type.model_json_schema(),
-                         available=t.available, network=t.network) for t in self.entries.values()]
+                         available=t.available, network=t.network, enabled=t.enabled) for t in self.entries.values()]

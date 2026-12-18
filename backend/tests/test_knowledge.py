@@ -214,17 +214,17 @@ async def test_version_2_database_gains_document_tables(tmp_path):
     path = tmp_path / "old.db"
     store = RunStore(path, 10)
     store.create(uuid4(), "Kept", None)
-    store.db.executescript("BEGIN; DROP TABLE approvals; DROP TABLE templates; DROP TABLE agent_guidance; ALTER TABLE runs DROP COLUMN template_id; ALTER TABLE runs DROP COLUMN template_name; DROP TABLE chunks; DROP TABLE documents; DROP TABLE sessions; DROP TABLE users; "
+    store.db.executescript("BEGIN; DROP TABLE tool_settings; DROP TABLE approvals; DROP TABLE templates; DROP TABLE agent_guidance; ALTER TABLE runs DROP COLUMN template_id; ALTER TABLE runs DROP COLUMN template_name; DROP TABLE chunks; DROP TABLE documents; DROP TABLE sessions; DROP TABLE users; "
                            "DROP TABLE audit; PRAGMA user_version = 2; COMMIT;")
     store.close()
     store = RunStore(path, 10)
-    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 5
+    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 6
     assert store.db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
     assert [r.objective for r in store.recent(5)] == ["Kept"]
     assert store.db.execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 0
     store.close()
     db = sqlite3.connect(path)
-    db.execute("PRAGMA user_version = 6")
+    db.execute("PRAGMA user_version = 7")
     db.commit()
     db.close()
     with pytest.raises(RuntimeError):

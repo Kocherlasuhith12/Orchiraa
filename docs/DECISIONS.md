@@ -24,6 +24,10 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 033 · Administrators switch research tools off
+
+0.15.0. The owner found the tool registry read-only and asked for real switches. Tools stay registered in code (decision 015); an administrator can only take one away. A switched-off tool is unavailable in the catalog and in every run that starts later, through the direct routes and saved runs alike, so a template naming it gets it as unavailable rather than failing. Runs already going keep the registry they started with. The setting lives in SQLite (schema version 6), with no row meaning on, and each change is audited. Turning a tool on cannot make it available without its configuration, so the dashboard shows "Needs setup" for that case.
+
 ## 032 · Skip model calls that decide nothing
 
 0.14.0. The owner saw a run answer "add 2 + 3" with 7 model calls and 1,819 tokens, and asked that simple questions skip the full workflow.

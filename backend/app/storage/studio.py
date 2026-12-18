@@ -89,6 +89,19 @@ class StudioStore:
                             (agent, guidance, now(), actor))
         return next(profile for profile in self.agents() if profile.name == agent)
 
+    # Tool switches
+
+    def disabled_tools(self) -> set[str]:
+        """Tools an administrator switched off, read once when a run starts."""
+        return {row[0] for row in self.db.execute("SELECT tool FROM tool_settings WHERE enabled = 0")}
+
+    def set_tool(self, tool: str, enabled: bool, actor: str) -> None:
+        with self.db:
+            self.db.execute("INSERT INTO tool_settings (tool, enabled, updated_at, updated_by) VALUES (?, ?, ?, ?) "
+                            "ON CONFLICT (tool) DO UPDATE SET enabled = excluded.enabled, "
+                            "updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+                            (tool, int(enabled), now(), actor))
+
     # Approvals
 
     def open_approval(self, run_id: UUID, task_id: int, calls: list[RequestedCall]) -> Approval:

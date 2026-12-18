@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
 import { Icon } from "@/components/icons";
 import { Failure } from "@/components/results";
 import { RunList } from "@/components/runs";
 import { errorDetail, needsSignIn, Panel, Stat, useSession } from "@/components/shell";
-import { listAgents, listRuns, listTemplates, startRun } from "@/lib/api";
+import { listAgents, listRuns, listTemplates, startRun, uploadDocument } from "@/lib/api";
 import { initialRun } from "@/lib/run";
 import type { AgentProfile, ApiError, SavedRun, Template } from "@/lib/types";
 
@@ -27,6 +27,29 @@ export default function Dashboard() {
   const [objective, setObjective] = useState("");
   const [error, setError] = useState<ApiError>();
   const [busy, setBusy] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [attached, setAttached] = useState<string[]>([]);
+  const [upload, setUpload] = useState<{ ok: boolean; text: string }>();
+
+  // A chosen file goes straight to the document store, where the research agents can search it.
+  async function attach(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    setUpload(undefined);
+    try {
+      const stored = await uploadDocument(file, file.name.slice(0, 200));
+      setAttached((titles) => [...titles.filter((title) => title !== stored.title), stored.title]);
+      setUpload({ ok: true, text: `${stored.title} was added. Research runs can now search it.` });
+    } catch (problem) {
+      if (needsSignIn(problem)) return lock();
+      setUpload({ ok: false, text: errorDetail(problem).message });
+    } finally {
+      setUploading(false);
+    }
+  }
 
   useEffect(() => {
     listRuns(100).then(setRuns, () => setRuns([]));
@@ -85,14 +108,23 @@ export default function Dashboard() {
               <option value="">Standard research</option>
               {templates.map((item) => <option key={item.template_id} value={item.template_id}>{item.name}</option>)}
             </select>
-            <Link href="/knowledge" className="pill min-h-9 text-sm">
-              <Icon name="attach" size={15} /> Documents
-            </Link>
+            <input ref={picker} type="file" className="hidden" aria-label="Upload a document"
+              accept=".txt,.md,.markdown,.pdf,text/plain,text/markdown,application/pdf" onChange={attach} />
+            <button type="button" className="pill min-h-9 text-sm" disabled={!operate || uploading}
+              onClick={() => picker.current?.click()}>
+              <Icon name="attach" size={15} /> {uploading ? "Uploading" : "Documents"}
+            </button>
+            {attached.map((title) => (
+              <span key={title} className="chip max-w-56 text-xs" title={title}>
+                <Icon name="check" size={13} /> <span className="truncate">{title}</span>
+              </span>
+            ))}
             <button type="submit" aria-label="Run workflow" disabled={!operate || busy || !objective.trim()}
               className="primary ml-auto grid h-11 w-11 place-items-center rounded-full! p-0!">
               <Icon name="send" size={18} strokeWidth={2.4} />
             </button>
           </div>
+          {upload && <p role={upload.ok ? "status" : "alert"} className="mt-2 px-1 text-sm text-soft">{upload.text}</p>}
         </form>
 
         <div className="flex flex-wrap justify-center gap-2">

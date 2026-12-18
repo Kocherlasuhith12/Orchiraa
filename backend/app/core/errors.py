@@ -165,6 +165,7 @@ class StudioError(AppError):
         "template_name_taken": (409, "Another workflow template already uses this name."),
         "template_tools_invalid": (422, "A workflow template names a tool this backend does not have."),
         "agent_not_found": (404, "No agent has this name."),
+        "tool_not_found": (404, "No research tool has this name."),
         "approval_not_found": (404, "No approval request has this ID."),
         "approval_not_pending": (409, "This approval request was already decided."),
         "approval_rejected": (409, "An operator rejected the run's tool calls."),

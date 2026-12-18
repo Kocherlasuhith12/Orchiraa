@@ -95,6 +95,35 @@ async def test_agent_guidance_reaches_only_its_agent(clean_environment):
     assert change["detail"] == {"characters": 21} and "Lead" not in json.dumps(audit)
 
 
+async def test_a_switched_off_tool_is_kept_from_later_runs(clean_environment):
+    model = Recorder()
+    async with server(model) as client:
+        off = await client.put("/api/v1/tools/wikipedia_search", json={"enabled": False})
+        assert off.status_code == 200, off.text
+        assert off.json()["enabled"] is False and off.json()["available"] is False
+        tools = {t["name"]: t for t in (await client.get("/api/v1/tools")).json()["tools"]}
+        assert tools["wikipedia_search"]["enabled"] is False and tools["calculator"]["enabled"] is True
+        missing = await client.put("/api/v1/tools/shell", json={"enabled": False})
+        assert missing.status_code == 404 and missing.json()["error"]["code"] == "tool_not_found"
+        assert (await client.put("/api/v1/tools/calculator", json={"enabled": "no"})).status_code == 422
+        run_id = await start(client, max_tasks=1)
+        assert (await events(client, run_id))[-1]["type"] == "run_completed"
+        plan = json.loads(model.prompts[0].splitlines()[-1])
+        assert "wikipedia_search" not in plan["tools"] and "calculator" in plan["tools"]
+        on = await client.put("/api/v1/tools/wikipedia_search", json={"enabled": True})
+        assert on.json()["enabled"] is True
+        audit = (await client.get("/api/v1/audit")).json()["events"]
+        assert [e["detail"] for e in audit if e["event"] == "tool.switched"] == [{"enabled": True}, {"enabled": False}]
+
+        # Only an administrator switches tools.
+        secret = "a long password!"
+        for name in ("first@example.com", "second@example.com"):
+            guest = guest_of(client)
+            await guest.post("/api/v1/register", json={"username": name, "password": secret})
+        refused = await guest.put("/api/v1/tools/calculator", json={"enabled": False})
+        assert refused.status_code == 403
+
+
 async def test_approval_pauses_the_run_until_an_operator_decides(clean_environment):
     async with server(Script()) as client:
         template = (await client.post("/api/v1/templates", json=TEMPLATE | {"approval": "always"})).json()

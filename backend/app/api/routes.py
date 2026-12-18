@@ -66,6 +66,13 @@ async def get_knowledge(request: Request) -> KnowledgeBase:
 Knowledge = Annotated[KnowledgeBase, Depends(get_knowledge)]
 
 
+def tools_of(request: Request):
+    """The research tools, without those an administrator switched off."""
+    tools = registry(request.app.state.settings, knowledge_of(request))
+    runs = getattr(request.app.state, "runs", None)
+    return tools if runs is None else tools.switched_off(runs.studio.disabled_tools())
+
+
 async def get_service(provider: Provider) -> ExecutionService:
     return ExecutionService(provider)
 
@@ -126,7 +133,7 @@ async def run_workflow(body: WorkflowRunRequest, request: Request,
 
 @router.get("/api/v1/tools", dependencies=[VIEWER])
 async def available_tools(request: Request) -> ToolCatalog:
-    return ToolCatalog(tools=registry(request.app.state.settings, knowledge_of(request)).describe())
+    return ToolCatalog(tools=tools_of(request).describe())
 
 
 @router.post("/api/v1/workflows/research/run", dependencies=[OPERATOR, ModelSlot], responses={
@@ -134,7 +141,7 @@ async def available_tools(request: Request) -> ToolCatalog:
 })
 async def run_research(body: WorkflowRunRequest, request: Request, provider: Provider) -> ResearchResponse:
     settings = request.app.state.settings
-    return await ResearchWorkflow(provider, settings, registry(settings, knowledge_of(request)), request.state.request_id, body).run()
+    return await ResearchWorkflow(provider, settings, tools_of(request), request.state.request_id, body).run()
 
 
 class EventStream(StreamingResponse):
@@ -167,7 +174,7 @@ async def stream_research_run(body: WorkflowRunRequest, request: Request, provid
     settings = request.app.state.settings
     slots = request.app.state.model_slots
     slots.take()
-    events = stream_research(provider, settings, registry(settings, knowledge_of(request)), request.state.request_id, body)
+    events = stream_research(provider, settings, tools_of(request), request.state.request_id, body)
     return event_stream(events, release=slots.give_back)
 
 

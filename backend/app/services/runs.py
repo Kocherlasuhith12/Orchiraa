@@ -160,8 +160,8 @@ class RunManager:
             if event.type == "run_completed":
                 results.append(event.result)
 
-        await report_research(provider, self.settings, registry(self.settings, self.knowledge), run_id, body, publish,
-                              options)
+        tools = registry(self.settings, self.knowledge).switched_off(self.studio.disabled_tools())
+        await report_research(provider, self.settings, tools, run_id, body, publish, options)
         if results and self.knowledge is not None:
             # The run is already saved as completed. Memory is best effort and still holds the model slot.
             try:

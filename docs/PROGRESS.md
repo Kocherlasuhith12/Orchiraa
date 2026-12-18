@@ -1,4 +1,19 @@
-# Phase 10 · Optimization and testing · 0.14.0
+# Phase 10 · Optimization and testing · 0.15.0
+
+## Working tool switches and a direct document upload · 2026-12-19
+
+The owner found the tool registry looked read-only, and wanted the dashboard's Documents button to upload instead of opening the Knowledge page.
+
+- Backend: `PUT /api/v1/tools/{name}` (admin) switches a research tool off or on for runs that start later. Schema version 6 adds `tool_settings`; `GET /api/v1/tools` gains `enabled`. Decision 033.
+- Tool registry: each card has an on/off switch for administrators, a state of On, Off or Needs setup, and a count of tools on. Other roles see the switch disabled.
+- Dashboard: Documents opens the file picker and uploads the chosen text, Markdown or PDF file at once. The file appears as a chip in the ask box, and errors such as documents being off show under it.
+
+| Check | Result |
+| --- | --- |
+| Backend suite | 322 passed, 7 live skipped. New: a switched-off tool leaves the catalog and the next run's plan, unknown names get 404, non-booleans 422, non-admins 403, and both changes are audited |
+| Frontend | typecheck and lint clean, 25 browser tests passed. New: the Documents button uploads through the file picker, and an administrator switches a tool off and on across a reload |
+
+Documents stay off in the containers until `ORCHIRAA_EMBED_MODEL` is set in `.env`; until then the Documents button reports that.
 
 ## Shorter reviews and no failure after a revision · 2026-12-19
 

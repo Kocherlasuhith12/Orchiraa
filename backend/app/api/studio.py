@@ -5,12 +5,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.api.access import ADMIN, OPERATOR, VIEWER, audit
-from app.api.routes import Runs, knowledge_of
+from app.api.routes import Runs, knowledge_of, tools_of
 from app.core.errors import StudioError
 from app.schemas.api import ErrorResponse
 from app.schemas.studio import (AgentList, AgentProfile, Approval, ApprovalList, ApprovalStatus, Decision, GuidanceBody,
-                                Template, TemplateBody, TemplateList)
+                                Template, TemplateBody, TemplateList, ToolSwitch)
 from app.tools.network import registry
+from app.tools.registry import ToolInfo
 
 router = APIRouter()
 ERRORS = {code: {"model": ErrorResponse} for code in (403, 404, 409, 415, 422)}
@@ -69,6 +70,16 @@ async def set_guidance(name: str, body: GuidanceBody, request: Request, runs: Ru
     # The guidance itself is prompt text, so only its length is recorded.
     audit(request, "agent.guidance_changed", "success", name, characters=len(body.guidance))
     return profile
+
+
+@router.put("/api/v1/tools/{name}", dependencies=[ADMIN], responses=ERRORS)
+async def switch_tool(name: str, body: ToolSwitch, request: Request, runs: Runs) -> ToolInfo:
+    """Switch a research tool on or off for runs that start later. Runs already going keep their tools."""
+    if name not in {tool.name for tool in registry(request.app.state.settings, knowledge_of(request)).describe()}:
+        raise StudioError("tool_not_found")
+    runs.studio.set_tool(name, body.enabled, request.state.principal.actor)
+    audit(request, "tool.switched", "success", name, enabled=body.enabled)
+    return next(tool for tool in tools_of(request).describe() if tool.name == name)
 
 
 @router.get("/api/v1/approvals", dependencies=[VIEWER], responses=ERRORS)

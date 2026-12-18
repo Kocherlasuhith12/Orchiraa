@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator
 
 from app.schemas.accounts import Email, Password
 from app.schemas.workflow import StrictRecord, TaskID, WorkflowRunRequest
@@ -77,6 +77,10 @@ class AgentList(StrictRecord):
 
 class GuidanceBody(Body):
     guidance: Guidance
+
+
+class ToolSwitch(Body):
+    enabled: StrictBool
 
 
 class RequestedCall(StrictRecord):

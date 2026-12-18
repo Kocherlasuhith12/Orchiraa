@@ -35,6 +35,12 @@ const accounts = new Map([["v1", { user_id: "v1", username: "vera@example.com", 
   disabled: false, created_at: "2026-12-18T00:00:00Z" }]]);
 const audit = [];
 const templates = new Map();
+const tools = [
+  { name: "calculator", description: "Evaluate a bounded arithmetic expression", ready: true, enabled: true, network: false,
+    permission: "read_only", input_schema: { properties: { expression: { type: "string" } }, required: ["expression"] } },
+  { name: "web_search", description: "Retrieve web search snippets", ready: false, enabled: true, network: true,
+    permission: "read_only", input_schema: { properties: { query: { type: "string" } }, required: ["query"] } },
+];
 const approvals = new Map();
 const waiting = new Map();
 const AGENTS = [
@@ -240,13 +246,15 @@ createServer(async (request, response) => {
   if (url.pathname === "/api/v1/system/status") {
     return json(200, { provider: "ollama", model: "mock:4b", provider_status: "available", model_status: "installed" });
   }
-  if (url.pathname === "/api/v1/tools") {
-    return json(200, { tools: [
-      { name: "calculator", description: "Evaluate a bounded arithmetic expression", available: true, network: false,
-        permission: "read_only", input_schema: { properties: { expression: { type: "string" } }, required: ["expression"] } },
-      { name: "web_search", description: "Retrieve web search snippets", available: false, network: true,
-        permission: "read_only", input_schema: { properties: { query: { type: "string" } }, required: ["query"] } },
-    ] });
+  if (url.pathname.startsWith("/api/v1/tools")) {
+    const shown = (tool) => ({ ...tool, ready: undefined, available: tool.ready && tool.enabled });
+    if (request.method === "GET") return json(200, { tools: tools.map(shown) });
+    if (me.role !== "admin") return forbidden();
+    const tool = tools.find((item) => item.name === url.pathname.split("/")[4]);
+    if (!tool) return refuse(404, "tool_not_found", "No research tool has this name.");
+    tool.enabled = JSON.parse(raw).enabled;
+    record("tool.switched", tool.name);
+    return json(200, shown(tool));
   }
   if (url.pathname.startsWith("/api/v1/templates")) {
     const id = url.pathname.split("/")[4];

@@ -241,6 +241,38 @@ test("uploads, lists and deletes a document", async ({ page }) => {
   await expect(page.getByText("No documents yet.")).toBeVisible();
 });
 
+test("the composer's Documents button uploads a file directly", async ({ page }) => {
+  await open(page, "/dashboard");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Documents" }).click();
+  await (await chooser).setFiles({ name: "brief.md", mimeType: "", buffer: Buffer.from("# Brief\n\nTokyo is large.") });
+  await expect(page).toHaveURL(/\/dashboard/);
+  await expect(page.getByRole("status").filter({ hasText: "brief.md was added" })).toBeVisible();
+  await expect(page.locator(".composer .chip", { hasText: "brief.md" })).toBeVisible();
+  await open(page, "/knowledge");
+  const list = page.getByRole("list", { name: "Documents" });
+  await expect(list).toContainText("brief.md");
+  await page.getByRole("button", { name: "Delete brief.md" }).click();
+});
+
+test("an administrator switches a tool off and on", async ({ page }) => {
+  await open(page, "/tools");
+  const card = page.getByRole("listitem").filter({ hasText: "web_search" });
+  const toggle = card.getByRole("switch");
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(card.getByTestId("tool-state")).toHaveText("Needs setup");
+  await expect(page.getByTestId("tools-on")).toHaveText("2 of 2 on");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await expect(card.getByTestId("tool-state")).toHaveText("Off");
+  await expect(page.getByRole("status").filter({ hasText: "Web search is off for new runs." })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("listitem").filter({ hasText: "web_search" }).getByRole("switch"))
+    .toHaveAttribute("aria-checked", "false");
+  await page.getByRole("listitem").filter({ hasText: "web_search" }).getByRole("switch").click();
+  await expect(page.getByTestId("tools-on")).toHaveText("2 of 2 on");
+});
+
 test("the landing page asks to sign in, and offers an existing session", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Open the dashboard" }).first().click();
