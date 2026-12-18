@@ -240,7 +240,7 @@ class ResearchWorkflow:
         review = await self.agent.record(VerificationOutput, self.instruct("verification",
             "Review completion, relevance, missing support and contradictions against cited excerpts. "
             "If supported, accept with issues [] and revision_instruction null. Otherwise request a specific revision."),
-            self.inputs() | {"finding": finding.model_dump()}, i)
+            self.inputs() | {"finding": finding.model_dump()}, i, acceptable=finding.criteria_met)
         self.reviews.append(review)
         if review.verdict == "accepted":
             if not finding.criteria_met:

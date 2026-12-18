@@ -28,13 +28,16 @@ class ResearchAgent(StructuredAgent):
             raise ResearchInvalid()
         return result
 
-    async def record(self, record, instruction, data, task_id=None, ids=None):
+    async def record(self, record, instruction, data, task_id=None, ids=None, acceptable=True):
         schema = record.model_json_schema()
         if task_id is not None:
             schema["properties"]["task_id"]["const"] = task_id
         if record is VerificationOutput:
             # Express the verdict-dependent requirements in the provider schema too.
             common = schema["properties"]
+            # A task has one completion criterion; bounding the lists stops invented entries and saves tokens.
+            common["criteria_results"]["maxItems"] = 1
+            common["limitations"]["maxItems"] = 2
             accepted = {**common, "verdict": {"const": "accepted"}, "issues": {"const": []},
                         "revision_instruction": {"type": "null"},
                         "criteria_results": {**common["criteria_results"], "items": {
@@ -44,8 +47,10 @@ class ResearchAgent(StructuredAgent):
             revise = {**common, "verdict": {"const": "revision_required"},
                       "issues": {**common["issues"], "minItems": 1},
                       "revision_instruction": {"type": "string", "minLength": 1, "maxLength": 320}}
+            # A finding that reports its criterion unmet cannot be accepted, so the model may only ask for a revision.
+            branches = (accepted, revise) if acceptable else (revise,)
             schema["anyOf"] = [{"type": "object", "properties": props, "required": schema["required"],
-                                "additionalProperties": False} for props in (accepted, revise)]
+                                "additionalProperties": False} for props in branches]
             # Use the alternatives as the root grammar for constrained decoders.
             for key in ("type", "properties", "required", "additionalProperties"):
                 schema.pop(key, None)

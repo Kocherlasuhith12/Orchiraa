@@ -119,9 +119,19 @@ class Script:
             assert any("391" in row["excerpt"] for row in data["evidence"].values())
             answer = dict(task_id=1, summary="The product is 391", evidence_ids=ids)
             if kind == "CitedFinding":
-                answer.update(key_points=["391"], criteria_met=True, limitations=[])
+                unmet = self.fault == "unmet" and self.kinds.count(kind) == 1
+                answer.update(key_points=["391"], criteria_met=not unmet, limitations=[])
         elif kind == "VerificationOutput":
-            revise = self.revision and self.kinds.count(kind) == 1
+            # One criterion per task and few caveats keep the review short.
+            for branch in schema["anyOf"]:
+                assert branch["properties"]["criteria_results"]["maxItems"] == 1
+                assert branch["properties"]["limitations"]["maxItems"] == 2
+            first = self.kinds.count(kind) == 1
+            # A finding that reports its criterion unmet leaves the reviewer only the revision branch.
+            unmet = self.fault == "unmet" and first
+            verdicts = [b["properties"]["verdict"]["const"] for b in schema["anyOf"]]
+            assert verdicts == (["revision_required"] if unmet else ["accepted", "revision_required"])
+            revise = (self.revision or unmet) and first
             answer = dict(task_id=1, verdict="revision_required" if revise else "accepted",
                           criteria_results=[dict(assessment="Checked", met=not revise)],
                           issues=["Explain"] if revise else [], revision_instruction="Explain" if revise else None,
@@ -143,6 +153,14 @@ async def test_research_rejects_invalid_transitions(api, fault, code):
         r = await client.post(PATH, json={"objective": "Calculate"})
     assert r.json()["error"]["code"] == code
     assert r.headers["X-Request-ID"] == r.json()["error"]["request_id"]
+
+
+async def test_research_revises_a_finding_that_reports_unmet_criteria(api):
+    script = Script("unmet")
+    async with api(script) as client:
+        r = await client.post(PATH, json={"objective": "Calculate"})
+    assert r.status_code == 200, r.text
+    assert [v["verdict"] for v in r.json()["verification_results"]] == ["revision_required", "accepted"]
 
 
 async def test_research_revisions_and_isolation(api):

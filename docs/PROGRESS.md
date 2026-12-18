@@ -1,3 +1,19 @@
+# Phase 10 · Optimization and testing · 0.14.0
+
+## Shorter reviews and no failure after a revision · 2026-12-19
+
+Scope chosen by the owner: faster research runs. Profiling on this CPU-only machine (qwen3:4b, about 10 output tokens per second, thinking already off) showed that generating output takes almost all of a run's time, and the review was the longest output.
+
+| Change | Effect |
+| --- | --- |
+| The review schema allows one `criteria_results` entry and at most 2 `limitations` | The reviewer had written four invented criteria for a task's single criterion. Review output fell from 150 to 300 tokens to 89 to 107 |
+| A finding that reports `criteria_met: false` gets a review schema with only the `revision_required` branch | The reviewer accepted a correct finding marked unmet 3 times out of 3, which failed the run with `research_output_invalid` after 100 s or more. 2 of 3 profiling runs had failed this way. Given only the revision branch, it returned a valid revision request 2 times out of 2 |
+
+| Check | Result |
+| --- | --- |
+| Backend suite | 321 passed, 7 live skipped. New: the provider schema bounds both lists, and a finding reporting unmet criteria leaves only the revision branch, then is accepted after its revision |
+| Live runs with the shorter review, "What is 17 multiplied by 23? Use the calculator." | The first run failed as described above, which led to the second change. The next 6 runs completed in 72 to 119 s with 6 model calls and 1,861 to 2,354 tokens, against 110 to 140 s before. 3 more runs with a forced revision round completed in 90 to 99 s with 7 model calls |
+
 # Phase 09 · Product dashboard and workflow studio · 0.14.0
 
 ## Fewer model calls for simple questions · 2026-12-18
