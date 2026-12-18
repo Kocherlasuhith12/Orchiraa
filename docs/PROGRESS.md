@@ -11,7 +11,7 @@ See decision 031. The owner could not sign in to the deployed 0.12.0: no account
 | Deploy | `deploy.ps1 -AllowDirty` deployed `11c79444d7c5-dirty-20261218214827` over 0.12.0, backed up 5 runs, exit 0 in 71 s. `/health` reported 0.13.0 with registration on |
 | Owner account | Created through `POST /api/v1/register` on the deployed backend as the first account. A new session then signed in with the same email and password, `/api/v1/me` reported admin, and it was the only account |
 
-Commit and redeploy from the clean commit, so the running tag carries no `-dirty` suffix.
+Pushed in `ece6f7c`. CI run [50347726493](https://github.com/Kocherlasuhith12/Orchiraa/actions/runs/50347726493) passed all five jobs. `deploy.ps1` then deployed the clean commit without `-AllowDirty`: it backed up 5 runs, both containers ran `ece6f7c862f1` healthy, `/health` reported 0.13.0 with registration on, the owner's account signed in as admin, and it exited 0 in 32 s.
 
 ## Fifteen screens, templates, agent guidance and approvals · 2026-12-18
 
