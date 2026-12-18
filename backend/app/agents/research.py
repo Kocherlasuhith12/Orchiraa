@@ -11,7 +11,7 @@ class ResearchInvalid(AppError):
 
 
 class ResearchAgent(StructuredAgent):
-    async def select(self, task, catalog, maximum):
+    async def select(self, task, catalog, maximum, guidance=""):
         schema = ToolSelection.model_json_schema()
         schema["properties"]["task_id"]["const"] = task.task_id
         choices = []
@@ -21,7 +21,7 @@ class ResearchAgent(StructuredAgent):
                     "tool_name": {"const": tool.name}, "arguments": tool.input_schema},
                     "required": ["tool_name", "arguments"], "additionalProperties": False})
         schema["properties"]["calls"].update(items={"anyOf": choices}, maxItems=maximum)
-        result = await self.ask(ToolSelection, "Choose the fewest relevant read-only calls to obtain evidence.",
+        result = await self.ask(ToolSelection, "Choose the fewest relevant read-only calls to obtain evidence." + guidance,
                                 {"task": task.model_dump(), "available_tools": [
                                     (t.name, t.description) for t in catalog if t.available]}, ResearchInvalid, schema)
         if result.task_id != task.task_id or len(result.calls) > maximum:

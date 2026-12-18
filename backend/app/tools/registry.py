@@ -2,7 +2,7 @@ import ast
 import operator
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -137,6 +137,12 @@ class ToolRegistry:
         if not entry.available:
             raise ToolError("tool_unavailable", 503)
         return entry
+
+    def only(self, names):
+        """The same tools, with every tool outside names marked unavailable."""
+        allowed = set(names)
+        return ToolRegistry([entry if entry.name in allowed else replace(entry, available=False)
+                             for entry in self.entries.values()])
 
     def describe(self):
         return [ToolInfo(name=t.name, description=t.description, input_schema=t.input_type.model_json_schema(),

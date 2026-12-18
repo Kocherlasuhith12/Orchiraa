@@ -6,6 +6,7 @@ from pydantic import Field
 
 from app.schemas.api import ErrorDetail, TokenUsage
 from app.schemas.workflow import ExecutionPlan, Point, StrictRecord, Summary, TaskID, Title
+from app.schemas.studio import Approval
 from app.schemas.supervised import VerificationOutput
 from app.tools.registry import ToolInfo
 
@@ -103,7 +104,7 @@ class StreamEvent(StrictRecord):
     """One progress event. The fields after timestamp depend on the event type."""
 
     type: Literal["run_started", "step_started", "step_completed", "plan", "evidence", "review",
-                  "run_completed", "run_failed", "run_cancelled"]
+                  "approval_requested", "approval_decided", "run_completed", "run_failed", "run_cancelled"]
     sequence: int
     execution_id: UUID
     timestamp: datetime
@@ -115,6 +116,7 @@ class StreamEvent(StrictRecord):
     plan: ExecutionPlan | None = None
     evidence: list[Evidence] | None = None
     review: VerificationOutput | None = None
+    approval: Approval | None = None
     result: "ResearchResponse | None" = None
     error: ErrorDetail | None = None
 

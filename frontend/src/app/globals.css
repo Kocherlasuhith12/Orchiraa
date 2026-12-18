@@ -1,57 +1,112 @@
 @import "tailwindcss";
 
+/* Black, white, orange and red. Dark is the main look; light follows the system setting. */
 :root {
-  color-scheme: light dark;
-  --ground: light-dark(#d5dbe0, #101214);
-  --panel: light-dark(#ffffff, #1b1f23);
-  --ink: light-dark(#101214, #eef1f3);
-  --soft: light-dark(#4b555e, #a9b3bb);
-  --line: light-dark(#d5dbe0, #343b41);
-  --line-strong: #7c8790;
-  --signal: light-dark(#0a49c9, #8db4ff);
-  --on-signal: light-dark(#ffffff, #0b1526);
-  --alarm: #e8251a;
+  color-scheme: dark light;
+  --ground: light-dark(#f4f2ef, #0b0b0c);
+  --panel: light-dark(#ffffff, #141415);
+  --raised: light-dark(#f8f6f3, #1c1c1e);
+  --ink: light-dark(#111111, #f7f5f2);
+  --soft: light-dark(#555250, #a8a29e);
+  --line: light-dark(#e4e0db, #2a2827);
+  --line-strong: light-dark(#8a847e, #57524e);
+  --signal: light-dark(#c2410c, #fb8c3c);
+  --accent: light-dark(#c2410c, #f97316);
+  --on-accent: light-dark(#ffffff, #0b0b0c);
+  --accent-wash: light-dark(#fff1e6, #2a1a0f);
+  --alarm: light-dark(#b91c1c, #f05252);
+  --alarm-wash: light-dark(#fdecec, #2a1213);
+  /* Chart bars, checked for lightness and contrast on each surface. */
+  --chart: light-dark(#c2410c, #ea580c);
 }
 
 @theme inline {
   --font-sans: var(--font-inter-tight), system-ui, sans-serif;
+  --color-ground: var(--ground);
   --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
   --color-soft: var(--soft);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-wash: var(--accent-wash);
   --color-alarm: var(--alarm);
+  --color-alarm-wash: var(--alarm-wash);
 }
 
 @layer base {
   body { background: var(--ground); color: var(--ink); line-height: 1.5; overflow-wrap: anywhere; }
   a { color: var(--signal); text-decoration: underline; text-underline-offset: 2px; }
   :focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
-  textarea, select, input { border: 1px solid var(--line-strong); background: var(--panel); padding: 10px 12px; min-height: 44px; }
-  textarea, input { width: 100%; }
+  textarea, select, input:not([type="checkbox"]):not([type="radio"]) {
+    border: 1px solid var(--line-strong); background: var(--raised); color: var(--ink); padding: 10px 12px;
+    min-height: 44px; border-radius: 8px;
+  }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width: 18px; height: 18px; }
+  textarea, input:not([type="checkbox"]):not([type="radio"]) { width: 100%; }
   textarea { resize: vertical; }
-  button { min-height: 44px; padding: 0 18px; font-weight: 600; cursor: pointer; }
-  button:disabled, textarea:disabled, select:disabled, input:disabled { opacity: .6; cursor: default; }
+  button { min-height: 44px; padding: 0 18px; font-weight: 600; cursor: pointer; border-radius: 8px; }
+  button:disabled, textarea:disabled, select:disabled, input:disabled { opacity: .55; cursor: default; }
+  h1, h2, h3 { letter-spacing: -0.01em; }
 }
 
 @layer components {
-  .primary { background: var(--signal); color: var(--on-signal); }
+  .primary { background: var(--accent); color: var(--on-accent); }
+  .primary:hover:not(:disabled) { filter: brightness(1.08); }
+  .danger { background: var(--alarm); color: #ffffff; }
   .quiet { border: 1px solid var(--line-strong); padding: 0 14px; font-weight: 500; }
+  .quiet:hover:not(:disabled) { border-color: var(--accent); }
+  .button-link {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 8px;
+    font-weight: 600; text-decoration: none;
+  }
 
-  .saved { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 16px; width: 100%; padding: 8px 0; font-weight: 500; text-align: left; }
-  .saved > span { max-width: 100%; }
-  .saved:hover, .saved[aria-current="true"] { color: var(--signal); }
-  .saved[aria-current="true"] { font-weight: 700; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 2px 10px; font-size: 13px;
+    font-weight: 600; border: 1px solid var(--line-strong); white-space: nowrap;
+  }
+  .chip[data-tone="accent"] { border-color: var(--accent); color: var(--signal); background: var(--accent-wash); }
+  .chip[data-tone="alarm"] { border-color: var(--alarm); color: var(--alarm); background: var(--alarm-wash); }
+  .chip[data-tone="ink"] { border-color: var(--ink); }
+
+  .nav-link {
+    display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 12px; border-radius: 8px;
+    color: var(--soft); text-decoration: none; font-weight: 500;
+  }
+  .nav-link:hover { color: var(--ink); background: var(--raised); }
+  .nav-link[aria-current="page"] { color: var(--ink); background: var(--accent-wash); box-shadow: inset 3px 0 0 var(--accent); }
 
   .step { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; }
   .step[data-state="active"] { font-weight: 700; color: var(--signal); }
-  .step[data-state="failed"] { font-weight: 700; }
+  .step[data-state="failed"] { font-weight: 700; color: var(--alarm); }
 
-  .stage { width: 160px; height: 68px; padding: 12px 14px; background: var(--ground); color: var(--ink); line-height: 1.3; }
-  .stage strong { font-size: 18px; }
-  .stage p { font-size: 15px; }
-  .stage[data-state="done"] { background: var(--ink); color: var(--panel); }
-  .stage[data-state="active"] { background: var(--signal); color: var(--on-signal); }
-  .stage[data-state="failed"] { background: var(--panel); outline: 4px solid var(--alarm); }
+  .stage {
+    width: 160px; height: 68px; padding: 12px 14px; background: var(--raised); color: var(--ink); line-height: 1.3;
+    border: 1px solid var(--line-strong); border-radius: 10px;
+  }
+  .stage strong { font-size: 17px; }
+  .stage p { font-size: 14px; }
+  .stage[data-state="done"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+  .stage[data-state="active"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .stage[data-state="failed"] { background: var(--panel); outline: 3px solid var(--alarm); }
   .stage .react-flow__handle { opacity: 0; }
+
+  .node {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 72px;
+    padding: 10px 14px; text-align: left; background: var(--raised); border: 1px solid var(--line-strong);
+    font-weight: 500;
+  }
+  .node[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .node[data-off="true"] { border-style: dashed; opacity: .7; }
+
+  .stat-value { font-size: clamp(22px, 6vw, 30px); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .brand-text {
+    background: linear-gradient(90deg, var(--accent), var(--alarm)); -webkit-background-clip: text;
+    background-clip: text; color: transparent;
+  }
 }
 
 .react-flow {
@@ -61,3 +116,10 @@
   background: transparent;
 }
 .react-flow__edge-text { font-size: 15px; }
+
+@media print {
+  :root { color-scheme: light; }
+  body { background: #ffffff; }
+  .no-print { display: none !important; }
+  .card { border: none; }
+}

@@ -1,4 +1,4 @@
-# HTTP API · 0.11.0
+# HTTP API · 0.12.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless, except saved runs (0.6.0).
 
@@ -64,8 +64,10 @@ Research `step_completed` events and each `agent_execution_trace` entry carry th
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.9.0"}
+{"status":"ok","version":"0.12.0","registration":false}
 ```
+
+`registration` (0.12.0) says whether `POST /api/v1/register` accepts new accounts.
 
 ## GET /api/v1/system/status
 
@@ -265,6 +267,8 @@ Errors use the existing correlated ErrorResponse. Unknown tools, invalid argumen
 | step_completed | agent_name, model_calls, duration_ms, token_usage (0.9.0), and task_id when known |
 | run_completed | result: the complete research response |
 | run_failed | error: code, message and request_id; token_usage (0.9.0) when the workflow had started |
+| approval_requested (0.12.0) | task_id, approval: the pending request. Saved runs from a template with an approval rule only |
+| approval_decided (0.12.0) | task_id, approval: the same request with its status approved, rejected or expired |
 
 Agent names are planner, supervisor, research_select, executor, research_summarize, analyst, verification, report and finalizer. Exactly one of run_completed or run_failed ends a stream that finishes. Validation and body errors still return an HTTP error before streaming. Later failures, including an excessive max_tasks, arrive as run_failed with HTTP 200. Comment lines keep an idle connection open. Closing the connection cancels the run. A run cannot be resumed or replayed, so a client that loses its connection must start again. Use fetch to read the stream, because browser EventSource cannot send POST. This route still cancels on disconnect. Saved runs below continue instead.
 
@@ -316,3 +320,40 @@ The oldest finished runs are removed when the saved count passes `ORCHIRAA_RUNS_
 | document_empty | 422 | No text, as in a scanned PDF |
 | document_too_long | 422 | Over 250,000 characters of text |
 | knowledge_capacity_reached | 409 | No room, even after removing old memories |
+
+## Templates, agent guidance, approvals and sign-up (0.12.0)
+
+Schema version 5. Templates and guidance apply to saved runs only. The direct workflow routes run as before.
+
+| Route | Role | Result |
+| --- | --- | --- |
+| `GET /api/v1/templates` | viewer | `{"templates": [...]}`, by name |
+| `GET /api/v1/templates/{id}` | viewer | One template. **404** `template_not_found` |
+| `POST /api/v1/templates` | operator | **201** with the template. **409** `template_name_taken`, names compared without case. **422** `template_tools_invalid` for a tool this backend does not have |
+| `PUT /api/v1/templates/{id}` | operator | Replaces every field. Same errors |
+| `DELETE /api/v1/templates/{id}` | operator | **204**. Runs keep the name they started with |
+| `GET /api/v1/agents` | viewer | `{"agents": [...]}`: the six agents, the graph steps each runs, and its guidance |
+| `PUT /api/v1/agents/{name}` | admin | `{"guidance": "..."}`, up to 600 characters. An empty string removes it. **404** `agent_not_found` |
+| `GET /api/v1/approvals?status=pending&limit=50` | viewer | `{"approvals": [...]}`, newest first. status pending, approved, rejected or expired; limit 1–200 |
+| `POST /api/v1/approvals/{id}` | operator | `{"decision": "approve" \| "reject"}`. Returns the decided request. **409** `approval_not_pending` once decided |
+| `POST /api/v1/register` | none | `{"username", "password"}`. Creates a viewer and returns **204** with a session cookie. **403** `registration_disabled` unless `ORCHIRAA_SELF_REGISTRATION=true`. Every attempt counts against the client's sign-in limit, so **429** `too_many_attempts` follows after `ORCHIRAA_SIGN_IN_ATTEMPTS` attempts. Same username and password rules as accounts |
+
+A template body:
+
+```json
+{"name":"Checked sums","description":"Arithmetic only","objective":"","max_tasks":1,"tools":["calculator"],"max_revisions":0,"approval":"always"}
+```
+
+`tools` null offers every available tool; a list offers only those. `max_revisions` is 0–2 and the backend's `ORCHIRAA_RESEARCH_MAX_REVISIONS` still caps it. `approval` is `none`, `network` (before any call to a tool that uses the internet) or `always`. `objective` is a default the dashboard fills in; the run uses the objective in its own request.
+
+`POST /api/v1/runs` accepts an optional `template_id`. Without `max_tasks`, the run takes the template's. **404** `template_not_found`. Run summaries add `template_id` and `template_name`, both null without a template.
+
+Guidance is read when a run starts and added after the matching agent's instruction as "Operator guidance for the <agent> agent". It cannot change the schema, budgets or checks. The audit log records its length, never its text.
+
+An approval request:
+
+```json
+{"approval_id":"…","run_id":"…","task_id":1,"calls":[{"tool_name":"calculator","arguments":{"expression":"17*23"},"network":false}],"status":"pending","created_at":"…","decided_at":null,"decided_by":null}
+```
+
+A run that needs approval pauses after choosing its tool calls and before running them. The wait does not count against the run's deadline, and it holds the run's model slot, so other runs get 409 until it ends. A rejection fails the run with `approval_rejected` (409). No decision within `ORCHIRAA_APPROVAL_TIMEOUT_SECONDS` fails it with `approval_expired` (408). Cancelling the run, or a backend restart, marks the request expired.

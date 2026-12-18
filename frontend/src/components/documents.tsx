@@ -71,8 +71,17 @@ export function Documents({ version, editable = true }: { version: string; edita
   }
   const uploads = list.documents.filter((item) => item.kind === "upload");
   const memories = list.documents.filter((item) => item.kind === "run");
+  const passages = list.documents.reduce((sum, item) => sum + item.chunk_count, 0);
   return (
     <div className="space-y-4">
+      <dl className="grid grid-cols-3 gap-3" aria-label="Knowledge totals">
+        {([["Documents", uploads.length], ["Remembered runs", memories.length], ["Passages", passages]] as const).map(([label, value]) => (
+          <div key={label} className="rounded-lg border border-line bg-raised p-3">
+            <dt className="text-sm text-soft">{label}</dt>
+            <dd className="stat-value">{value}</dd>
+          </div>
+        ))}
+      </dl>
       {editable && <form onSubmit={upload} className="flex flex-wrap items-center gap-3">
         <input ref={input} type="file" accept=".txt,.md,.markdown,.pdf,text/plain,text/markdown,application/pdf"
           aria-label="Document file" disabled={busy}

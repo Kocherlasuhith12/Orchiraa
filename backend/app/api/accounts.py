@@ -4,11 +4,12 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.api.access import ADMIN, VIEWER, audit
-from app.core.errors import AppError, AuthError, InvalidToken, TooManyAttempts
+from app.core.errors import AppError, AuthError, InvalidToken, StudioError, TooManyAttempts
 from app.core.passwords import hash_async, verify_async
 from app.core.security import COOKIE, TOKEN_PRINCIPAL, Principal
 from app.schemas.accounts import AuditLog, Me, PasswordChange, User, UserCreate, UserList, UserUpdate
 from app.schemas.api import ErrorResponse, SignIn
+from app.schemas.studio import Registration
 from app.storage.accounts import AccountStore
 
 router = APIRouter()
@@ -73,6 +74,30 @@ async def sign_in(body: SignIn, request: Request, accounts: Accounts) -> Respons
     cookie(response, request, accounts.open_session(principal, credentials.session_seconds),
            credentials.session_seconds)
     audit(request, "sign_in", "success", principal=principal, method=method)
+    return response
+
+
+@router.post("/api/v1/register", status_code=204, responses={
+    code: {"model": ErrorResponse} for code in (403, 409, 413, 415, 422, 429, 503)
+})
+async def register(body: Registration, request: Request, accounts: Accounts) -> Response:
+    """Create a viewer account and sign it in, when self sign-up is on. An administrator grants other roles."""
+    if not request.app.state.settings.self_registration:
+        raise StudioError("registration_disabled")
+    guard = request.app.state.sign_in_guard
+    client = request.state.client
+    if wait := guard.wait(client):
+        audit(request, "user.registered", "denied", reason="locked_out")
+        raise TooManyAttempts(wait)
+    # Every attempt counts against the client, so one address cannot create accounts in bulk.
+    guard.failed(client)
+    strong(body.username, body.password)
+    user = accounts.create_user(body.username, await hash_async(body.password), "viewer")
+    principal = Principal(kind="user", role=user.role, user_id=user.user_id, username=user.username)
+    audit(request, "user.registered", "success", str(user.user_id), principal=principal)
+    response = Response(status_code=204)
+    seconds = request.app.state.credentials.session_seconds
+    cookie(response, request, accounts.open_session(principal, seconds), seconds)
     return response
 
 

@@ -51,6 +51,8 @@ class RunResponse(BaseModel):
 class Health(BaseModel):
     status: Literal["ok"] = "ok"
     version: str
+    # Whether POST /api/v1/register accepts new accounts, so a sign-in page knows to offer it.
+    registration: bool = False
 
 
 class SystemStatus(BaseModel):

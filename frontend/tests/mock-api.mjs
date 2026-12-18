@@ -34,13 +34,23 @@ let me = null;
 const accounts = new Map([["v1", { user_id: "v1", username: "vera", password: "viewer-password", role: "viewer",
   disabled: false, created_at: "2026-12-18T00:00:00Z" }]]);
 const audit = [];
+const templates = new Map();
+const approvals = new Map();
+const waiting = new Map();
+const AGENTS = [
+  ["planner", "Planner", ["planner"]], ["supervisor", "Supervisor", ["supervisor"]],
+  ["research", "Research", ["research_select", "executor", "research_summarize"]], ["analyst", "Analyst", ["analyst"]],
+  ["verification", "Verification", ["verification"]], ["report", "Report", ["report", "finalizer"]],
+].map(([name, title, steps]) => ({ name, title, description: `${title} agent.`, steps, guidance: "", updated_at: null, updated_by: null }));
 const record = (event, target) => audit.push({ id: audit.length + 1, at: new Date().toISOString(), event,
   outcome: "success", actor: me?.username ?? "api-token", client: "127.0.0.1", request_id: ID, target, detail: null });
 
-function createRun(objective, max_tasks) {
+function createRun(objective, max_tasks, template) {
   const run = {
+    template,
     summary: { run_id: randomUUID(), objective, max_tasks, status: "running",
-      created_at: new Date().toISOString(), finished_at: null },
+      created_at: new Date().toISOString(), finished_at: null, template_id: template?.template_id ?? null,
+      template_name: template?.name ?? null },
     events: [], readers: new Set(), connections: 0,
   };
   runs.set(run.summary.run_id, run);
@@ -55,7 +65,10 @@ function send(run, type, fields = {}) {
   const event = { type, sequence: run.events.length + 1, execution_id: run.summary.run_id,
     timestamp: new Date().toISOString(), ...fields };
   run.events.push(event);
-  if (FINAL[type]) run.summary.status = FINAL[type];
+  if (FINAL[type]) {
+    run.summary.status = FINAL[type];
+    run.summary.finished_at = event.timestamp;
+  }
   const tokens = fields.result?.token_usage ?? fields.token_usage;
   if (tokens) run.summary.token_usage = tokens;
   for (const reader of run.readers) {
@@ -76,6 +89,8 @@ async function play(run) {
     send(run, "step_completed", { agent_name, task_id, duration_ms: 1500, model_calls: calls, token_usage: usage(calls) });
   };
 
+  // The page opens the monitor after starting a run. Waiting for it keeps each scenario's timing the same.
+  for (let tries = 0; tries < 150 && run.readers.size === 0; tries += 1) await sleep(20);
   send(run, "run_started");
   await step("planner", undefined, () => send(run, "plan", { plan: { objective, tasks: [
     { task_id: 1, title: "Add the numbers", instruction: "Add", completion_criteria: "The sum is reported" },
@@ -91,6 +106,17 @@ async function play(run) {
   for (const reader of run.readers) reader.write(": keep-alive\n\n");
   await step("supervisor", 1);
   await step("research_select", 1);
+  if (run.template && run.template.approval !== "none") {
+    const approval = { approval_id: randomUUID(), run_id, task_id: 1, status: "pending", created_at: new Date().toISOString(),
+      decided_at: null, decided_by: null, calls: [{ tool_name: "calculator", arguments: { expression: "148+257" }, network: false }] };
+    approvals.set(approval.approval_id, approval);
+    send(run, "approval_requested", { task_id: 1, approval });
+    const decided = await new Promise((resolve) => waiting.set(approval.approval_id, resolve));
+    send(run, "approval_decided", { task_id: 1, approval: decided });
+    if (decided.status !== "approved") {
+      return send(run, "run_failed", { error: { code: "approval_rejected", message: "An operator rejected the run's tool calls.", request_id: run_id } });
+    }
+  }
   if (objective.includes("hang")) return send(run, "step_started", { agent_name: "executor", task_id: 1, model_calls: calls });
   await step("executor", 1, () => send(run, "evidence", { task_id: 1, evidence: [evidence] }));
   await step("research_summarize", 1);
@@ -113,7 +139,7 @@ createServer(async (request, response) => {
   response.setHeader("Access-Control-Allow-Origin", request.headers.origin ?? "*");
   response.setHeader("Access-Control-Allow-Credentials", "true");
   response.setHeader("Access-Control-Allow-Headers", "Content-Type");
-  response.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE");
+  response.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE");
   if (request.method === "OPTIONS") return response.end();
 
   const json = (status, body) => {
@@ -124,6 +150,20 @@ createServer(async (request, response) => {
   const url = new URL(request.url, "http://mock");
   let raw = "";
   for await (const chunk of request) raw += chunk;
+  if (url.pathname === "/health") return json(200, { status: "ok", version: "0.12.0", registration: true });
+  if (url.pathname === "/api/v1/register") {
+    const { username, password } = JSON.parse(raw);
+    if (password.length < 12) return refuse(422, "weak_password", "Use a password of 12 to 256 characters that differs from the username.");
+    if ([...accounts.values()].some((item) => item.username === username)) {
+      return refuse(409, "username_taken", "Another account already uses this username.");
+    }
+    const item = { user_id: randomUUID(), username, password, role: "viewer", disabled: false, created_at: new Date().toISOString() };
+    accounts.set(item.user_id, item);
+    session = randomUUID();
+    me = { kind: "user", user_id: item.user_id, username, role: "viewer" };
+    response.writeHead(204, { "Set-Cookie": `session=${session}; HttpOnly; SameSite=Strict; Path=/` });
+    return response.end();
+  }
   if (url.pathname === "/api/v1/session") {
     const body = request.method === "POST" ? JSON.parse(raw) : {};
     if (request.method === "DELETE") session = "";
@@ -180,10 +220,52 @@ createServer(async (request, response) => {
   }
   if (me.role === "viewer" && request.method !== "GET") return forbidden();
   if (url.pathname === "/api/v1/system/status") {
-    return json(200, { model: "mock:4b", provider_status: "available", model_status: "installed" });
+    return json(200, { provider: "ollama", model: "mock:4b", provider_status: "available", model_status: "installed" });
   }
   if (url.pathname === "/api/v1/tools") {
-    return json(200, { tools: [{ name: "calculator", available: true }, { name: "web_search", available: false }] });
+    return json(200, { tools: [
+      { name: "calculator", description: "Evaluate a bounded arithmetic expression", available: true, network: false,
+        permission: "read_only", input_schema: { properties: { expression: { type: "string" } }, required: ["expression"] } },
+      { name: "web_search", description: "Retrieve web search snippets", available: false, network: true,
+        permission: "read_only", input_schema: { properties: { query: { type: "string" } }, required: ["query"] } },
+    ] });
+  }
+  if (url.pathname.startsWith("/api/v1/templates")) {
+    const id = url.pathname.split("/")[4];
+    if (request.method === "GET") return json(200, { templates: [...templates.values()] });
+    if (request.method === "DELETE") {
+      templates.delete(id);
+      response.writeHead(204);
+      return response.end();
+    }
+    const body = JSON.parse(raw);
+    if ([...templates.values()].some((item) => item.name === body.name && item.template_id !== id)) {
+      return refuse(409, "template_name_taken", "Another workflow template already uses this name.");
+    }
+    const now = new Date().toISOString();
+    const item = { ...body, template_id: id ?? randomUUID(), created_at: templates.get(id)?.created_at ?? now, updated_at: now };
+    templates.set(item.template_id, item);
+    return json(id ? 200 : 201, item);
+  }
+  if (url.pathname.startsWith("/api/v1/agents")) {
+    if (request.method === "GET") return json(200, { agents: AGENTS });
+    if (me.role !== "admin") return forbidden();
+    const agent = AGENTS.find((item) => item.name === url.pathname.split("/")[4]);
+    Object.assign(agent, { guidance: JSON.parse(raw).guidance.trim(), updated_at: new Date().toISOString(),
+      updated_by: me.username ?? "api-token" });
+    return json(200, agent);
+  }
+  if (url.pathname.startsWith("/api/v1/approvals")) {
+    if (request.method === "GET") {
+      const status = url.searchParams.get("status");
+      return json(200, { approvals: [...approvals.values()].filter((item) => !status || item.status === status).reverse() });
+    }
+    const item = approvals.get(url.pathname.split("/")[4]);
+    if (item.status !== "pending") return refuse(409, "approval_not_pending", "This approval request was already decided.");
+    Object.assign(item, { status: JSON.parse(raw).decision === "approve" ? "approved" : "rejected",
+      decided_at: new Date().toISOString(), decided_by: me.username ?? "api-token" });
+    waiting.get(item.approval_id)?.(item);
+    return json(200, item);
   }
 
   if (url.pathname.startsWith("/api/v1/documents")) {
@@ -208,10 +290,10 @@ createServer(async (request, response) => {
   const [, , , , id, action] = url.pathname.split("/");
   if (!id && request.method === "GET") return json(200, { runs: [...runs.values()].map((run) => run.summary).reverse() });
   if (!id) {
-    const { objective, max_tasks } = JSON.parse(raw);
+    const { objective, max_tasks, template_id } = JSON.parse(raw);
     if (objective.includes("reject")) return refuse(422, "invalid_request", "Supply an objective.");
     if (objective.includes("busy")) return refuse(409, "run_limit_reached", "Another run is still active.");
-    const run = createRun(objective, max_tasks);
+    const run = createRun(objective, max_tasks, templates.get(template_id));
     void play(run);
     return json(202, run.summary);
   }

@@ -67,7 +67,7 @@ export const Flow = memo(function Flow({ steps }: { steps: Step[] }) {
   return (
     <div className="hidden h-72 sm:block" role="img" aria-label="Workflow map. The step list gives the same progress as text.">
       <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.08 }}
-        minZoom={0.2} nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false}
+        minZoom={0.2} maxZoom={1} nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false}
         elementsSelectable={false} panOnDrag={false} zoomOnScroll={false} zoomOnPinch={false}
         zoomOnDoubleClick={false} preventScrolling={false} />
     </div>

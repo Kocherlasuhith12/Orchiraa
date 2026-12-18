@@ -24,6 +24,14 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 030 · Workflow templates, agent guidance and approvals
+
+The owner's product blueprint asked for a workflow builder, an agent studio and a human approval center. Each configures the one research graph rather than adding new graphs. A template chooses the tools, the task limit, the revision allowance and an approval rule; the graph's order and its checks stay fixed, so every template keeps the evidence and verification guarantees. Guidance is text an admin adds after an agent's instruction. It cannot replace the instruction, the schema or the validation, and only admins set it because it reaches every later run.
+
+Approval pauses a run between tool selection and execution, which is the only point where a run acts outside the model. The request is saved with the run's events, so a page can rejoin it. The run keeps its model slot while it waits: with one local model, releasing it would let another run start and then compete for the same model. Waiting does not use the run's deadline, and a separate approval time limit ends an abandoned wait. A restart expires pending requests, because their runs are interrupted anyway.
+
+Self sign-up is off by default and creates viewers only, so it cannot grant the right to start runs. Every attempt counts against the sign-in limit, so one client cannot create accounts in bulk. Schema version 5.
+
 ## 029 · Accounts, roles and revocable sessions
 
 The owner chose accounts with roles, which reverses the "no accounts" part of decision 020. The API token stays: scripts and the deploy checks use it, and it acts as an admin without an account, so a lost admin password can never lock the owner out.

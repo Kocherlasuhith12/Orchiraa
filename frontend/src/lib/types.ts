@@ -8,6 +8,7 @@ export type Evidence = {
   source_url?: string | null;
   excerpt: string;
   retrieved_at: string;
+  content_hash?: string;
 };
 
 export type Review = {
@@ -24,6 +25,8 @@ export type Report = {
   conclusion: string;
   limitations: string[];
   review_limitations: string[];
+  sources?: Evidence[];
+  basis?: string[];
 };
 
 // Counts the provider reported. Calls it did not report are counted separately, never estimated.
@@ -35,7 +38,9 @@ export type TokenUsage = {
   unreported_calls: number;
 };
 
-export type RunResult = { final_report: Report; duration_ms: number; token_usage?: TokenUsage };
+export type RunResult = {
+  final_report: Report; duration_ms: number; token_usage?: TokenUsage; model_calls?: number; tool_calls?: number;
+};
 
 export type ApiError = { code: string; message: string; request_id?: string };
 
@@ -45,7 +50,29 @@ export type SavedRun = {
   max_tasks: number | null;
   status: "running" | "completed" | "failed" | "cancelled" | "interrupted";
   created_at: string;
+  finished_at?: string | null;
   token_usage?: TokenUsage | null;
+  template_id?: string | null;
+  template_name?: string | null;
+};
+
+export type ApprovalPolicy = "none" | "network" | "always";
+export type TemplateBody = {
+  name: string; description: string; objective: string; max_tasks: number | null; tools: string[] | null;
+  max_revisions: number; approval: ApprovalPolicy;
+};
+export type Template = TemplateBody & { template_id: string; created_at: string; updated_at: string };
+
+export type AgentProfile = {
+  name: string; title: string; description: string; steps: string[]; guidance: string;
+  updated_at: string | null; updated_by: string | null;
+};
+
+export type RequestedCall = { tool_name: string; arguments: Record<string, unknown>; network: boolean };
+export type Approval = {
+  approval_id: string; run_id: string; task_id: number; calls: RequestedCall[];
+  status: "pending" | "approved" | "rejected" | "expired"; created_at: string; decided_at: string | null;
+  decided_by: string | null;
 };
 
 export type StoredDocument = {
@@ -85,6 +112,7 @@ export type StreamEvent = Base &
     | { type: "plan"; plan: { tasks: Task[] } }
     | { type: "evidence"; task_id: number; evidence: Evidence[] }
     | { type: "review"; task_id: number; review: Review }
+    | { type: "approval_requested" | "approval_decided"; task_id: number; approval: Approval }
     | { type: "run_completed"; result: RunResult }
     | { type: "run_failed"; error: ApiError; token_usage?: TokenUsage }
     | { type: "run_cancelled" }

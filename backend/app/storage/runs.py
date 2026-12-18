@@ -106,7 +106,40 @@ BEGIN;
 PRAGMA user_version = 4;
 COMMIT;
 """
-COLUMNS = "run_id, objective, max_tasks, status, created_at, finished_at, token_usage"
+# Version 5 (0.12.0) adds workflow templates, agent guidance and approvals of tool calls.
+MIGRATE_4_TO_5 = """
+BEGIN;
+ALTER TABLE runs ADD COLUMN template_id TEXT;
+ALTER TABLE runs ADD COLUMN template_name TEXT;
+CREATE TABLE templates (
+    template_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    config TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE agent_guidance (
+    agent TEXT PRIMARY KEY,
+    guidance TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by TEXT
+) WITHOUT ROWID;
+CREATE TABLE approvals (
+    position INTEGER PRIMARY KEY,
+    approval_id TEXT NOT NULL UNIQUE,
+    run_id TEXT NOT NULL REFERENCES runs (run_id) ON DELETE CASCADE,
+    task_id INTEGER NOT NULL,
+    calls TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    decided_at TEXT,
+    decided_by TEXT
+);
+CREATE INDEX approvals_by_status ON approvals (status);
+PRAGMA user_version = 5;
+COMMIT;
+"""
+COLUMNS = "run_id, objective, max_tasks, status, created_at, finished_at, token_usage, template_id, template_name"
 
 
 class SavedEvent(NamedTuple):
@@ -144,7 +177,10 @@ class RunStore:
             if version == 3:
                 self.db.executescript(MIGRATE_3_TO_4)
                 version = 4
-            if version != 4:
+            if version == 4:
+                self.db.executescript(MIGRATE_4_TO_5)
+                version = 5
+            if version != 5:
                 raise RuntimeError("The run database was created by a different Orchiraa version.")
         except sqlite3.Error:
             self.db.close()
@@ -156,10 +192,13 @@ class RunStore:
     def close(self) -> None:
         self.db.close()
 
-    def create(self, run_id: UUID, objective: str, max_tasks: int | None) -> None:
+    def create(self, run_id: UUID, objective: str, max_tasks: int | None,
+               template_id: UUID | None = None, template_name: str | None = None) -> None:
         with self.db:
-            self.db.execute("INSERT INTO runs (run_id, objective, max_tasks, status, created_at) VALUES (?, ?, ?, ?, ?)",
-                            (str(run_id), objective, max_tasks, "running", datetime.now(timezone.utc).isoformat()))
+            self.db.execute("INSERT INTO runs (run_id, objective, max_tasks, status, created_at, template_id, "
+                            "template_name) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (str(run_id), objective, max_tasks, "running", datetime.now(timezone.utc).isoformat(),
+                             str(template_id) if template_id else None, template_name))
             self.db.execute("DELETE FROM runs WHERE status != 'running' AND position NOT IN "
                             "(SELECT position FROM runs ORDER BY position DESC LIMIT ?)", (self.max_saved,))
 
@@ -198,8 +237,9 @@ class RunStore:
 
     @staticmethod
     def _summary(row: tuple) -> RunSummary:
-        run_id, objective, max_tasks, status, created, finished, usage = row
+        run_id, objective, max_tasks, status, created, finished, usage, template_id, template_name = row
         return RunSummary(run_id=UUID(run_id), objective=objective, max_tasks=max_tasks, status=status,
                           created_at=datetime.fromisoformat(created),
                           finished_at=datetime.fromisoformat(finished) if finished else None,
-                          token_usage=TokenUsage.model_validate_json(usage) if usage else None)
+                          token_usage=TokenUsage.model_validate_json(usage) if usage else None,
+                          template_id=UUID(template_id) if template_id else None, template_name=template_name)

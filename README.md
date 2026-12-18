@@ -4,7 +4,7 @@
 
 **Multiple Agents. One Intelligence.**
 
-Orchiraa 0.11.0 adds accounts with viewer, operator and admin roles, revocable sessions and an audit log. It lets research cite documents you upload and recall the reports of earlier runs. It runs on Ollama or any local server with the OpenAI chat completions API, reports the tokens each run used as the provider measured them, and can send OpenTelemetry traces to a local Jaeger. It requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local inference with read-only tools and returns the captured evidence alongside the report.
+Orchiraa 0.12.0 adds a fifteen-screen dashboard with a workflow builder, an agent studio and human approval of tool calls, plus optional self sign-up. 0.11.0 added accounts with viewer, operator and admin roles, revocable sessions and an audit log. It lets research cite documents you upload and recall the reports of earlier runs. It runs on Ollama or any local server with the OpenAI chat completions API, reports the tokens each run used as the provider measured them, and can send OpenTelemetry traces to a local Jaeger. It requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local inference with read-only tools and returns the captured evidence alongside the report.
 
 ## Start from the folder open in Antigravity
 
@@ -85,7 +85,7 @@ $env:ORCHIRAA_CORS_ORIGINS = '["http://localhost:3000","http://127.0.0.1:3000"]'
 
 The last option lets Ctrl+C stop the backend within 5 seconds while a dashboard is connected. Without it, the backend waits for open progress streams to close.
 
-In a second terminal, start the dashboard and open http://127.0.0.1:3000.
+In a second terminal, start the dashboard and open http://127.0.0.1:3000. The first page introduces Orchiraa; **Open the dashboard** leads to sign-in.
 
 ```powershell
 cd frontend
@@ -95,7 +95,9 @@ npm run dev
 
 The dashboard first asks for the access token, the `ORCHIRAA_API_TOKEN` value in `.env`. It keeps a session cookie for 12 hours, so a reload does not ask again. Use the same host name for the dashboard and the backend, both `127.0.0.1` or both `localhost`, because the cookie belongs to one host name.
 
-Runs continue when you close or reload the page. The address holds the open run, and **Saved runs** lists earlier ones. Cancel stops a run. A backend restart marks its active run as interrupted. See [frontend/README.md](frontend/README.md) for tests.
+Start runs in **Playground** and follow them in **Live monitor**. Runs continue when you close or reload the page. The address holds the open run, and **History** lists earlier ones. **Evidence** and **Reports** show a run's sources and its cited report, which downloads as Markdown or prints to PDF. Cancel stops a run. A backend restart marks its active run as interrupted. See [frontend/README.md](frontend/README.md) for every screen and the tests.
+
+**Workflow builder** saves templates that choose a run's tools, task limit, revisions and approval rule. A template with an approval rule pauses its runs before their tool calls until an operator approves them in **Approvals** or on the live monitor. Rejecting fails the run. **Agent studio** lets admins add standing guidance to each of the six agents.
 
 Saved runs live in `data/orchiraa.db`, which Git ignores. It holds objectives, reports and evidence as plain text. Delete it while the backend is stopped to clear all saved runs. Only one backend can use the file at a time.
 
@@ -145,7 +147,9 @@ The access token always works and acts as an admin. To add people, sign in to th
 * **operator** also runs research and uploads or deletes documents.
 * **admin** also manages accounts and reads the audit log.
 
-Changing an account's role, password or disabled state signs it out everywhere, so the change applies at once. "Sign out everywhere" in the header ends all your own sessions. Each account can change its own password. The Audit log panel shows sign-ins, failures, denied actions, account changes, runs and document changes, without any passwords, tokens or content.
+To let people create their own accounts, set `ORCHIRAA_SELF_REGISTRATION=true`. The sign-in page then offers **Create account**. New accounts are viewers; an admin grants other roles. Each attempt counts against the client's sign-in limit.
+
+Changing an account's role, password or disabled state signs it out everywhere, so the change applies at once. "Sign out everywhere" in **Settings** ends all your own sessions. Each account can change its own password. The Audit log panel shows sign-ins, failures, denied actions, account changes, runs and document changes, without any passwords, tokens or content.
 
 API docs at `/docs` are open while `ORCHIRAA_ENVIRONMENT=development`, the default outside Docker. Compose sets `production`, which turns them off. Set `ORCHIRAA_API_DOCS=admin` to show them to signed-in admins only, or `off` anywhere. `public` is refused in production.
 
@@ -219,6 +223,8 @@ Process environment variables take precedence over root `.env`. Copy the example
 | ORCHIRAA_ENVIRONMENT | development | `development` or `production`. Compose sets `production`. Decides the API docs default |
 | ORCHIRAA_API_DOCS | from the environment | `public`, `admin` or `off`. Unset: `public` in development, `off` in production |
 | ORCHIRAA_AUDIT_MAX_EVENTS | 10000 | Audit events kept, 100–1000000 |
+| ORCHIRAA_SELF_REGISTRATION | false | Let anyone who reaches the API create a viewer account |
+| ORCHIRAA_APPROVAL_TIMEOUT_SECONDS | 900 | How long a run waits for approval of its tool calls, up to 86400. The wait holds the model slot |
 | ORCHIRAA_EMBED_MODEL | none | Embedding model on the configured provider, such as nomic-embed-text. Unset turns documents and memory off |
 | ORCHIRAA_KNOWLEDGE_MAX_UPLOAD_BYTES | 2097152 | Largest upload, 1 KiB–8 MiB |
 | ORCHIRAA_KNOWLEDGE_MAX_DOCUMENTS | 200 | Documents and memories kept, 1–2000 |

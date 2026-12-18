@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     # public, admin (signed-in administrators only) or off. Unset follows the environment.
     api_docs: Literal["public", "admin", "off"] | None = None
     audit_max_events: int = Field(default=10000, ge=100, le=1000000)
+    # Off: only administrators create accounts. On: anyone who can reach the API may create a viewer account.
+    self_registration: bool = False
+    # How long a run waits for an operator to approve its tool calls. The wait holds the run's model slot.
+    approval_timeout_seconds: float = Field(default=900, gt=0, le=86400)
 
     # OTLP over HTTP, for example http://127.0.0.1:4318. Unset means no telemetry leaves the process.
     otel_endpoint: AnyHttpUrl | None = None

@@ -1,4 +1,7 @@
-import type { Account, ApiError, AuditEvent, DocumentList, Me, Role, SavedRun, StoredDocument, StreamEvent } from "./types";
+import type {
+  Account, AgentProfile, ApiError, Approval, AuditEvent, DocumentList, Me, Role, SavedRun, StoredDocument, StreamEvent, Template,
+  TemplateBody,
+} from "./types";
 
 // The default uses the page's own host name. The session cookie is SameSite=Strict, so the page and the API
 // must share a host name: a page on localhost cannot use a cookie set by 127.0.0.1.
@@ -11,8 +14,12 @@ export class RunError extends Error {
   }
 }
 
-export type SystemStatus = { model: string; provider_status: string; model_status: string };
-export type ToolInfo = { name: string; available: boolean };
+export type SystemStatus = { provider?: string; model: string; provider_status: string; model_status: string };
+export type ToolInfo = {
+  name: string; available: boolean; description?: string; network?: boolean; permission?: string;
+  input_schema?: { properties?: Record<string, { type?: string; description?: string; maxLength?: number }>; required?: string[] };
+};
+export type Health = { version: string; registration: boolean };
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
   let response: Response;
@@ -44,6 +51,9 @@ async function post<T>(path: string, body: object): Promise<T> {
 /** Exchanges the API token, or a username and password, for a session cookie. */
 export const signIn = async (credentials: { token: string } | { username: string; password: string }) =>
   void await postJson("/api/v1/session", credentials);
+export const register = async (username: string, password: string) =>
+  void await postJson("/api/v1/register", { username, password });
+export const getHealth = () => get<Health>("/health");
 export const signOut = async () => void await request("/api/v1/session", { method: "DELETE" });
 export const signOutEverywhere = async () => void await postJson("/api/v1/session/revoke", {});
 export const changePassword = async (current_password: string, new_password: string) =>
@@ -70,11 +80,28 @@ export const updateUser = async (id: string, change: { role?: Role; disabled?: b
 export const deleteUser = async (id: string) => void await send("DELETE", `/api/v1/users/${encodeURIComponent(id)}`);
 export const getAudit = async () => (await get<{ events: AuditEvent[] }>("/api/v1/audit?limit=50")).events;
 
-export const startRun = (objective: string, maxTasks: number) =>
-  post<SavedRun>("/api/v1/runs", { objective, max_tasks: maxTasks });
+export const startRun = (objective: string, maxTasks: number | null, templateId?: string | null) =>
+  post<SavedRun>("/api/v1/runs", { objective, ...(maxTasks ? { max_tasks: maxTasks } : {}),
+    ...(templateId ? { template_id: templateId } : {}) });
 export const cancelRun = (id: string) => post<SavedRun>(`/api/v1/runs/${id}/cancel`, {});
 export const getRun = (id: string) => get<SavedRun>(`/api/v1/runs/${encodeURIComponent(id)}`);
-export const listRuns = async () => (await get<{ runs: SavedRun[] }>("/api/v1/runs")).runs;
+export const listRuns = async (limit = 20) => (await get<{ runs: SavedRun[] }>(`/api/v1/runs?limit=${limit}`)).runs;
+
+export const listTemplates = async () => (await get<{ templates: Template[] }>("/api/v1/templates")).templates;
+export const saveTemplate = async (body: TemplateBody, id?: string) =>
+  (await send(id ? "PUT" : "POST", id ? `/api/v1/templates/${encodeURIComponent(id)}` : "/api/v1/templates", body))
+    .json() as Promise<Template>;
+export const deleteTemplate = async (id: string) =>
+  void await send("DELETE", `/api/v1/templates/${encodeURIComponent(id)}`);
+
+export const listAgents = async () => (await get<{ agents: AgentProfile[] }>("/api/v1/agents")).agents;
+export const setGuidance = async (name: string, guidance: string) =>
+  (await send("PUT", `/api/v1/agents/${encodeURIComponent(name)}`, { guidance })).json() as Promise<AgentProfile>;
+
+export const listApprovals = async (status?: Approval["status"]) =>
+  (await get<{ approvals: Approval[] }>(`/api/v1/approvals${status ? `?status=${status}` : ""}`)).approvals;
+export const decideApproval = async (id: string, decision: "approve" | "reject") =>
+  (await send("POST", `/api/v1/approvals/${encodeURIComponent(id)}`, { decision })).json() as Promise<Approval>;
 
 export const listDocuments = () => get<DocumentList>("/api/v1/documents");
 export const deleteDocument = async (id: string) =>

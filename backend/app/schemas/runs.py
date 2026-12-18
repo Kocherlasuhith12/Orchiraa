@@ -17,6 +17,9 @@ class RunSummary(StrictRecord):
     finished_at: datetime | None
     # Latest measured totals. None while no step has finished, and for runs saved before 0.9.0.
     token_usage: TokenUsage | None = None
+    # The template the run started from, as named then. None for runs without one.
+    template_id: UUID | None = None
+    template_name: str | None = None
 
 
 class RunList(StrictRecord):

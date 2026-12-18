@@ -6,7 +6,7 @@ from pydantic import SecretStr
 
 COOKIE = "orchiraa_session"
 # These paths answer without credentials. The sign-in route checks credentials itself.
-OPEN_PATHS = frozenset({"/health", "/api/v1/session"})
+OPEN_PATHS = frozenset({"/health", "/api/v1/session", "/api/v1/register"})
 DOC_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/openapi.json"})
 
 

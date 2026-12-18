@@ -17,6 +17,7 @@ from app.schemas.research import ResearchResponse, StreamEvent, ToolCatalog
 from app.services.research import ResearchWorkflow, stream_research
 from app.tools.network import registry
 from app.schemas.runs import RunList, RunSummary
+from app.schemas.studio import SavedRunRequest
 from app.schemas.knowledge import DocumentKind, DocumentList, DocumentSummary
 from app.services.execution import ExecutionService
 from app.services.knowledge import UPLOAD_TYPES, KnowledgeBase
@@ -88,7 +89,7 @@ async def run_supervised(body: WorkflowRunRequest, request: Request,
 
 @router.get("/health")
 async def health(request: Request) -> Health:
-    return Health(version=request.app.version)
+    return Health(version=request.app.version, registration=request.app.state.settings.self_registration)
 
 
 @router.get("/api/v1/system/status", dependencies=[VIEWER])
@@ -171,12 +172,13 @@ async def stream_research_run(body: WorkflowRunRequest, request: Request, provid
 
 
 @router.post("/api/v1/runs", status_code=202, dependencies=[OPERATOR], responses={
-    code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422, 429)
+    code: {"model": ErrorResponse} for code in (400, 404, 408, 409, 413, 415, 422, 429)
 })
-async def start_run(body: WorkflowRunRequest, request: Request, provider: Provider, runs: Runs) -> RunSummary:
-    """Start a saved research run. It continues when the client disconnects."""
+async def start_run(body: SavedRunRequest, request: Request, provider: Provider, runs: Runs) -> RunSummary:
+    """Start a saved research run, optionally from a workflow template. It continues when the client disconnects."""
     run = runs.start(request.state.request_id, body, provider)
-    audit(request, "run.started", "success", str(run.run_id))
+    audit(request, "run.started", "success", str(run.run_id),
+          **({"template_id": str(run.template_id)} if run.template_id else {}))
     return run
 
 

@@ -1,4 +1,4 @@
-import type { ApiError, Evidence, Review, RunResult, StreamEvent, Task, TokenUsage } from "./types";
+import type { ApiError, Approval, Evidence, Review, RunResult, StreamEvent, Task, TokenUsage } from "./types";
 
 const AGENTS: Record<string, string> = {
   planner: "Plan",
@@ -29,6 +29,8 @@ export type Run = {
   tokens?: TokenUsage;
   result?: RunResult;
   error?: ApiError;
+  // The latest approval request of the run, while it waits and after the decision.
+  approval?: Approval;
 };
 
 export type Action =
@@ -74,6 +76,9 @@ export function reducer(previous: Run, action: Action): Run {
       return { ...run, evidence: [...run.evidence, ...event.evidence] };
     case "review":
       return { ...run, reviews: [...run.reviews, event.review] };
+    case "approval_requested":
+    case "approval_decided":
+      return { ...run, approval: event.approval };
     case "run_completed":
       return { ...run, phase: "completed", result: event.result, tokens: event.result.token_usage ?? run.tokens };
     case "run_failed":
@@ -89,11 +94,14 @@ const ADVICE: Record<string, string> = {
   backend_unreachable: "Start the backend on port 8000. Check that this page's address is in ORCHIRAA_CORS_ORIGINS.",
   connection_lost: "The run continues if the backend is still on. Reload this page to rejoin it.",
   authentication_required: "Sign in again.",
-  run_limit_reached: "Another run is using the model. Open it under Saved runs, then wait for it or cancel it.",
+  run_limit_reached: "Another run is using the model. Open it under History, then wait for it or cancel it.",
+  approval_rejected: "An operator rejected the tool calls. Change the objective or the template, then run it again.",
+  approval_expired: "Nobody decided in time. Run it again and approve the calls under Approvals.",
+  template_not_found: "The template was deleted. Choose another one.",
   rate_limited: "Wait a few seconds, then try again.",
   too_many_attempts: "Wait 15 minutes, then sign in again.",
   run_interrupted: "Run it again to start over.",
-  run_not_found: "Older runs are removed when the list is full. Choose another saved run.",
+  run_not_found: "Older runs are removed when the list is full. Choose another run under History.",
   provider_unavailable: "Start Ollama, then run it again.",
   provider_timeout: "The model took too long to answer. Run it again, or ask for fewer tasks.",
   model_missing: "Install the configured model with ollama pull.",
@@ -120,3 +128,24 @@ export function seconds(ms: number) {
   if (ms > 0 && total === 0) return "under 1s";
   return total < 60 ? `${total}s` : `${Math.floor(total / 60)}m ${total % 60}s`;
 }
+
+/** What the run is doing now, in a few words. */
+export function runStatus(run: Run): string {
+  if (run.reconnecting) return "Reconnecting";
+  if (run.phase === "running") {
+    if (run.approval?.status === "pending") return "Waiting for approval";
+    const current = run.steps.at(-1);
+    return current ? agentLabel(current.agent) + (current.taskId ? `, task ${current.taskId}` : "") : "Starting";
+  }
+  return { idle: "No run yet", completed: "Finished", failed: "Stopped with an error", cancelled: "Cancelled",
+    lost: "Connection lost" }[run.phase];
+}
+
+export const TOOL_NAMES: Record<string, string> = {
+  calculator: "Calculator", datetime: "Date and time", wikipedia_search: "Wikipedia", web_search: "Web search",
+  document_search: "Your documents", run_memory_search: "Earlier runs",
+};
+
+export const toolLabel = (name: string) => TOOL_NAMES[name] ?? name;
+
+export const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });

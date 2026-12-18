@@ -1,59 +1,69 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const MOCK = "http://127.0.0.1:8010";
+const TOKEN = "mock-token-for-browser-tests-0123456789";
 const status = (page: Page) => page.getByTestId("status");
 // Next.js adds its own empty alert for route changes, so match on content.
 const alert = (page: Page, text: string) => page.getByRole("alert").filter({ hasText: text });
-
-const TOKEN = "mock-token-for-browser-tests-0123456789";
+const form = (page: Page) => page.getByRole("form", { name: "Sign in" });
 
 async function signIn(page: Page, token = TOKEN) {
-  // Wait for the form, which opens on username and password, then switch to the token.
-  await page.getByRole("button", { name: /^Use (the access token|a username and password)$/ }).waitFor();
-  const toggle = page.getByRole("button", { name: "Use the access token" });
+  await page.waitForURL(/\/sign-in/);
+  await form(page).getByRole("button", { name: /^Use (the access token|a username and password)$/ }).waitFor();
+  const toggle = form(page).getByRole("button", { name: "Use the access token" });
   if (await toggle.isVisible()) await toggle.click();
   await page.getByLabel("Access token").fill(token);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await form(page).getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
 async function signInAs(page: Page, username: string, password: string) {
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await form(page).getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
-async function run(page: Page, objective: string) {
-  await page.goto("/");
-  if (await page.getByTestId("backend").filter({ hasText: /Sign in|Ready/ }).textContent() === "Sign in to continue") {
-    await signIn(page);
-  }
+/** Opens a page, signing in with the token when the shell asks for it. */
+async function open(page: Page, path: string) {
+  await page.goto(path);
+  const ready = page.getByTestId("backend").filter({ hasText: "Ready" });
+  await expect(ready.or(form(page))).toBeVisible();
+  if (await form(page).isVisible()) await signIn(page);
   await expect(page.getByTestId("backend")).toHaveText("Ready. mock:4b, 1 of 2 tools available");
+}
+
+async function run(page: Page, objective: string, template?: string) {
+  await open(page, "/playground");
   await page.getByLabel("Research objective").fill(objective);
+  if (template) await page.getByLabel("Workflow template").selectOption({ label: template });
   await page.getByRole("button", { name: "Run research" }).click();
+  await page.waitForURL(/\/monitor\?run=/);
 }
 
 test("shows each step live, then the cited report", async ({ page }) => {
   const dialogs: string[] = [];
   page.on("dialog", (dialog) => { dialogs.push(dialog.message()); void dialog.dismiss(); });
   await run(page, "Add two numbers");
-  await expect(status(page)).toHaveText("Pick task, task 1");
-  await expect(page.getByRole("heading", { name: "The sum is 405" })).toHaveCount(0);
-
+  // A cold browser renders the first page slowly, so the reload test checks a live step instead.
   await expect(status(page)).toHaveText("Finished");
-  await expect(page.getByRole("heading", { name: "The sum is 405" })).toBeVisible();
   // 11 model calls at 1,500 measured tokens each, as the backend reports them.
   await expect(page.getByTestId("tokens")).toHaveText(", 16,500 tokens");
-  await expect(page.getByRole("list", { name: "Saved runs" })).toContainText("Finished");
-  await expect(page.getByRole("list", { name: "Saved runs" }).getByRole("button", { name: /Add two numbers/ }).first())
-    .toContainText("16,500 tokens");
   await expect(page.getByText("Accepted after 2 reviews")).toBeVisible();
   await expect(page.getByRole("list", { name: "Steps" }).getByRole("listitem")).toHaveCount(11);
-  await expect(page.locator(".stage", { hasText: "Analyze" })).toBeVisible();
   await expect(page.locator(".stage", { hasText: "Analyze" })).toContainText("Done, 2 times");
+
+  await page.getByRole("link", { name: "Read the report" }).click();
+  await expect(page.getByRole("heading", { name: "The sum is 405" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Example article" })).toHaveAttribute("href", "https://example.org/article");
   await expect(page.getByRole("link", { name: "Evidence 1" })).toHaveAttribute("href", "#evidence-e1");
   // Retrieved markup stays text.
   await expect(page.getByText("<img src=x onerror=alert(1)>")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download Markdown" }).click();
+  expect((await download).suggestedFilename()).toBe("the-sum-is-405.md");
+
+  await page.getByRole("link", { name: "History" }).click();
+  await expect(page.getByRole("list", { name: "Saved runs" }).getByRole("listitem").filter({ hasText: "Add two numbers" }).first())
+    .toContainText("16,500 tokens");
   expect(dialogs).toEqual([]);
 });
 
@@ -64,7 +74,9 @@ test("names the failed step and keeps the evidence", async ({ page }) => {
   await expect(box).toContainText(/request [0-9a-f-]{36}/);
   // Tokens spent before the failure still show: 7 completed calls plus the failing one.
   await expect(page.getByTestId("tokens")).toHaveText(", 12,000 tokens");
+  await page.getByRole("link", { name: "Open the evidence explorer" }).click();
   await expect(page.getByRole("heading", { name: "[1] Example article" })).toBeVisible();
+  await expect(page.getByText("No report")).toBeVisible();
 });
 
 test("rejoins a run after the connection drops", async ({ page }) => {
@@ -79,35 +91,35 @@ test("rejoins a run after the connection drops", async ({ page }) => {
 test("reports a lost connection after several attempts", async ({ page }) => {
   await run(page, "unreachable backend");
   await expect(alert(page, "Connection lost")).toContainText("Reload this page to rejoin it", { timeout: 15_000 });
-  await expect(page.getByRole("button", { name: "Run research" })).toBeEnabled();
 });
 
 test("a reload returns to the active run", async ({ page }) => {
   await run(page, "Reload during this run");
   await expect(status(page)).toHaveText("Pick task, task 1");
   await page.reload();
-  await expect(page.getByLabel("Research objective")).toHaveValue("Reload during this run");
+  await expect(page.getByText("Reload during this run").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
   await expect(status(page)).toHaveText("Finished");
   await expect(page.getByRole("list", { name: "Steps" }).getByRole("listitem")).toHaveCount(11);
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "The sum is 405" })).toBeVisible();
 });
 
 test("opens a saved run while another continues", async ({ page }) => {
   await run(page, "First saved run");
   await expect(status(page)).toHaveText("Finished");
-  await page.getByLabel("Research objective").fill("hang in the background");
-  await page.getByRole("button", { name: "Run research" }).click();
+  await run(page, "hang in the background");
   await expect(status(page)).toHaveText("Run tools, task 1");
+  await page.getByRole("link", { name: "History" }).click();
   const saved = page.getByRole("list", { name: "Saved runs" });
-  await saved.getByRole("button", { name: "First saved run" }).first().click();
-  await expect(page.getByRole("heading", { name: "The sum is 405" })).toBeVisible();
-  await saved.getByRole("button", { name: /hang in the background.*Running/ }).click();
+  await saved.getByRole("link", { name: "First saved run" }).first().click();
+  await expect(status(page)).toHaveText("Finished");
+  await page.getByRole("link", { name: "History" }).click();
+  await expect(saved.getByRole("listitem").filter({ hasText: "hang in the background" }).first()).toContainText("Running");
+  await saved.getByRole("link", { name: "hang in the background" }).first().click();
   await expect(status(page)).toHaveText("Run tools, task 1");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(status(page)).toHaveText("Cancelled");
-  await expect(saved.getByRole("button", { name: /hang in the background.*Cancelled/ })).toBeVisible();
+  await page.getByRole("link", { name: "History" }).click();
+  await expect(saved.getByRole("listitem").filter({ hasText: "hang in the background" }).first()).toContainText("Cancelled");
 });
 
 test("cancel stops the run on the backend", async ({ page }) => {
@@ -117,58 +129,63 @@ test("cancel stops the run on the backend", async ({ page }) => {
   await expect(status(page)).toHaveText("Cancelled");
   const id = new URL(page.url()).searchParams.get("run");
   expect((await (await page.request.get(`${MOCK}/api/v1/runs/${id}`)).json()).status).toBe("cancelled");
-  await expect(page.getByRole("button", { name: "Run research" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
 });
 
 test("explains a busy backend and a missing run", async ({ page }) => {
-  await run(page, "busy backend");
-  await expect(alert(page, "The run did not start")).toContainText("Open it under Saved runs");
-  await page.goto("/?run=00000000-0000-4000-8000-000000000000");
+  await open(page, "/playground");
+  await page.getByLabel("Research objective").fill("busy backend");
+  await page.getByRole("button", { name: "Run research" }).click();
+  await expect(alert(page, "The run did not start")).toContainText("Open it under History");
+  await page.goto("/monitor?run=00000000-0000-4000-8000-000000000000");
   await expect(alert(page, "Saved run not found")).toContainText("run_not_found");
 });
 
 test("asks for the token, rejects a wrong one and signs out", async ({ page }) => {
-  // Each test starts without cookies, so the page asks for the token.
-  await page.goto("/");
-  await expect(page.getByTestId("backend")).toHaveText("Sign in to continue");
-  await expect(page.getByLabel("Research objective")).toHaveCount(0);
+  // Each test starts without cookies, so the shell sends the page to sign in.
+  await page.goto("/dashboard");
   await signIn(page, "wrong-token");
   await expect(alert(page, "That token is not correct.")).toBeVisible();
   await signIn(page, "locked");
   await expect(alert(page, "Too many wrong tokens")).toBeVisible();
   await signIn(page);
+  await page.waitForURL(/\/dashboard$/);
   await expect(page.getByTestId("backend")).toHaveText("Ready. mock:4b, 1 of 2 tools available");
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
-  await expect(page.getByTestId("backend")).toHaveText("Sign in to continue");
+  await page.waitForURL(/\/sign-in/);
+  await page.goto("/history");
+  await page.waitForURL(/\/sign-in\?next=%2Fhistory/);
 });
 
 test("a viewer reads runs but cannot start them", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/sign-in");
   await signInAs(page, "vera", "wrong-password");
   await expect(alert(page, "That username or password is not correct.")).toBeVisible();
   await signInAs(page, "vera", "viewer-password");
   await expect(page.getByTestId("account")).toHaveText("vera, viewer");
+  await page.getByRole("link", { name: "Playground" }).click();
   await expect(page.getByRole("button", { name: "Run research" })).toBeDisabled();
   await expect(page.getByText("Ask an admin for the operator role")).toBeVisible();
+  await page.getByRole("link", { name: "Knowledge base" }).click();
+  await expect(page.getByText("No documents yet.")).toBeVisible();
   await expect(page.getByLabel("Document file")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Accounts" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("form", { name: "Change password" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Accounts" })).toHaveCount(0);
 });
 
 test("an admin adds an account, changes its role and sees the audit log", async ({ page }) => {
-  await page.goto("/");
-  await signIn(page);
+  await open(page, "/settings");
   await expect(page.getByTestId("account")).toHaveText("Access token, admin");
-  const form = page.getByRole("form", { name: "New account" });
-  await form.getByLabel("Username").fill("otto");
-  await form.getByLabel("Password").fill("short");
-  await form.getByRole("button", { name: "Add account" }).click();
+  const create = page.getByRole("form", { name: "New account" });
+  await create.getByLabel("Username").fill("otto");
+  await create.getByLabel("Password").fill("short");
+  await create.getByRole("button", { name: "Add account" }).click();
   await expect(alert(page, "12 to 256 characters")).toBeVisible();
-  await form.getByLabel("Password").fill("operator-password");
-  await form.getByLabel("Role").selectOption("operator");
-  await form.getByRole("button", { name: "Add account" }).click();
-  const accounts = page.getByRole("list", { name: "Accounts" });
-  await expect(accounts).toContainText("otto");
+  await create.getByLabel("Password").fill("operator-password");
+  await create.getByLabel("Role").selectOption("operator");
+  await create.getByRole("button", { name: "Add account" }).click();
+  await expect(page.getByRole("list", { name: "Accounts" })).toContainText("otto");
   await page.getByLabel("Role of otto").selectOption("viewer");
   await expect(page.getByLabel("Role of otto")).toHaveValue("viewer");
   await page.getByRole("button", { name: "Refresh" }).click();
@@ -177,28 +194,29 @@ test("an admin adds an account, changes its role and sees the audit log", async 
 
 test("returns to the open run after a new sign-in", async ({ page }) => {
   await run(page, "expire the session");
-  await expect(page.getByTestId("backend")).toHaveText("Sign in to continue");
+  await page.waitForURL(/\/sign-in\?next=%2Fmonitor/);
   await signIn(page);
-  await expect(page.getByLabel("Research objective")).toHaveValue("expire the session");
+  await page.waitForURL(/\/monitor\?run=/);
   await expect(status(page)).toHaveText("Finished");
 });
 
 test("explains a rejected request", async ({ page }) => {
-  await run(page, "reject this");
+  await open(page, "/playground");
+  await page.getByLabel("Research objective").fill("reject this");
+  await page.getByRole("button", { name: "Run research" }).click();
   await expect(alert(page, "The run did not start")).toContainText("invalid_request");
 });
 
 test("explains an offline backend", async ({ page }) => {
   await page.route(`${MOCK}/**`, (route) => route.abort());
-  await page.goto("/");
+  await page.goto("/playground");
   await expect(page.getByTestId("backend")).toContainText("Backend offline");
   await page.getByRole("button", { name: "Run research" }).click();
   await expect(alert(page, "backend_unreachable")).toContainText("port 8000");
 });
 
 test("uploads, lists and deletes a document", async ({ page }) => {
-  await page.goto("/");
-  await signIn(page);
+  await open(page, "/knowledge");
   const list = page.getByRole("list", { name: "Documents" });
   await page.getByLabel("Document file").setInputFiles({
     name: "notes.md", mimeType: "", buffer: Buffer.from("# Notes\n\nThe sum of 148 and 257 is 405."),
@@ -213,9 +231,93 @@ test("uploads, lists and deletes a document", async ({ page }) => {
   await expect(page.getByText("No documents yet.")).toBeVisible();
 });
 
+test("a new visitor creates a viewer account", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /Multiple agents\./ })).toBeVisible();
+  await page.getByRole("link", { name: "Sign in", exact: true }).click();
+  await page.getByRole("button", { name: "Create account" }).click();
+  const signUp = page.getByRole("form", { name: "Create account" });
+  await signUp.getByLabel("Username").fill("newcomer");
+  await signUp.getByLabel("Password", { exact: true }).fill("a long password!");
+  await signUp.getByLabel("Repeat the password").fill("a different one!");
+  await signUp.getByRole("button", { name: "Create account" }).click();
+  await expect(alert(page, "The two passwords differ.")).toBeVisible();
+  await signUp.getByLabel("Repeat the password").fill("a long password!");
+  await signUp.getByRole("button", { name: "Create account" }).click();
+  await page.waitForURL(/\/dashboard$/);
+  await expect(page.getByTestId("account")).toHaveText("newcomer, viewer");
+  await expect(page.getByRole("heading", { name: "Welcome back, newcomer" })).toBeVisible();
+});
+
+test("a template pauses its run until an operator approves", async ({ page }) => {
+  await open(page, "/builder");
+  await page.getByLabel("Name").fill("Checked sums");
+  await page.getByRole("button", { name: /Approval gate/ }).click();
+  await page.getByLabel(/Every call/).check();
+  await page.getByRole("button", { name: /Research/ }).click();
+  await page.getByLabel("Every available tool, including ones added later").uncheck();
+  await page.getByRole("button", { name: "Save template" }).click();
+  await expect(page.getByText("Saved “Checked sums”.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Templates" })).toContainText("Checked sums");
+
+  await run(page, "Add with approval", "Checked sums");
+  await expect(status(page)).toHaveText("Waiting for approval");
+  await expect(page.getByTestId("pending-count")).toHaveText("1");
+  const card = page.getByRole("article", { name: "Approval for task 1" });
+  await expect(card).toContainText("148+257");
+  await card.getByRole("button", { name: "Approve" }).click();
+  await expect(status(page)).toHaveText("Finished");
+  await page.getByRole("link", { name: "Approvals" }).click();
+  await expect(page.getByRole("list", { name: "Decided approvals" })).toContainText("Add with approval");
+  await expect(page.getByText("Nothing waits for approval.")).toBeVisible();
+});
+
+test("a rejection in the approval center stops the run", async ({ page }) => {
+  await run(page, "Reject the tools", "Checked sums");
+  await expect(status(page)).toHaveText("Waiting for approval");
+  const id = new URL(page.url()).searchParams.get("run");
+  await page.getByRole("link", { name: "Approvals" }).click();
+  const card = page.getByRole("article").filter({ hasText: "Reject the tools" });
+  await card.getByRole("button", { name: "Reject" }).click();
+  await page.goto(`/monitor?run=${id}`);
+  await expect(alert(page, "An operator rejected")).toContainText("approval_rejected");
+});
+
+test("an admin gives an agent standing guidance", async ({ page }) => {
+  await open(page, "/agents");
+  await page.getByRole("button", { name: /Report agent/ }).click();
+  await page.getByLabel("Guidance").fill("Lead with the number.");
+  await page.getByRole("button", { name: "Save guidance" }).click();
+  await expect(page.getByText("Saved. Later runs use it.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Report agent/ })).toContainText("Guided");
+  await page.reload();
+  await page.getByRole("button", { name: /Report agent/ }).click();
+  await expect(page.getByLabel("Guidance")).toHaveValue("Lead with the number.");
+});
+
+test("every screen opens without errors", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await open(page, "/dashboard");
+  for (const [link, heading] of [["Tool registry", "Tool registry"], ["Analytics", "Analytics"], ["Evidence", "Evidence explorer"],
+    ["Reports", "Final report"], ["Live monitor", "Live execution"], ["Workflow builder", "Workflow builder"]]) {
+    await page.getByRole("link", { name: link, exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+  }
+  await page.getByRole("link", { name: "Tool registry", exact: true }).click();
+  await expect(page.getByRole("list", { name: "Tools" })).toContainText("Evaluate a bounded arithmetic expression");
+  await page.getByRole("link", { name: "Analytics", exact: true }).click();
+  await expect(page.getByRole("img", { name: /Runs started/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("fits a phone without sideways scrolling", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await run(page, "Add two numbers");
   await expect(status(page)).toHaveText("Finished");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  for (const path of ["/monitor", "/", "/dashboard", "/builder", "/analytics"]) {
+    if (path !== "/monitor") await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(360);
+  }
 });

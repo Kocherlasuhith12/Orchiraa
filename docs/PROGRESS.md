@@ -1,3 +1,22 @@
+# Phase 09 · Product dashboard and workflow studio · 0.12.0
+
+## Fifteen screens, templates, agent guidance and approvals · 2026-12-18
+
+See decision 030. The owner supplied a product blueprint and asked for all fifteen screens now, in an orange, white, black and red palette instead of the blueprint's purple. The frontend is Antigravity's area; the owner asked Claude to build it, so this entry is the handoff.
+
+Backend: `api/studio.py`, `storage/studio.py`, `schemas/studio.py`, a template and approval gate in `services/research.py` and `services/runs.py`, `POST /api/v1/register` and `registration` in `/health`. Schema version 5. No new dependency.
+
+Dashboard: the single page became an app shell with a sidebar and the routes listed in [frontend/README.md](../frontend/README.md). `components/workbench.tsx` was removed. No new dependency; charts are plain SVG with a table view.
+
+| Check | Result |
+| --- | --- |
+| Backend suite | 297 passed, 6 live skipped. `test_studio.py`, 7 tests: template validation and removal, tool and revision limits, guidance reaching only its agent and kept out of the audit log, approve, reject, expiry and cancellation of a pending request, the network rule, and self sign-up with its limit. Migration tests now cover version 4 to 5 |
+| Dashboard | typecheck and lint clean, 21 browser tests passed. The tests were rewritten for the new routes and add sign-up, a template run approved on the live monitor, a rejection in the approval center, agent guidance, every screen opening without page errors, and no sideways scrolling on a phone for five screens |
+
+The mock backend now waits for the monitor to connect before it plays a run, because the page starts a run and then opens the monitor.
+
+Not checked: a live Ollama run from a template with an approval rule, CI on GitHub, and a container deploy of 0.12.0.
+
 # Phase 08 · Security and accounts · 0.11.0
 
 ## Accounts, sessions, audit and headers · 2026-12-18

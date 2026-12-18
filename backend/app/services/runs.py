@@ -6,16 +6,18 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from app.core.config import Settings
-from app.core.errors import RunInterrupted, RunNotFound
+from app.core.errors import RunInterrupted, RunNotFound, StudioError
 from app.core.limits import ModelSlots
 from app.providers.base import ModelProvider
 from app.schemas.api import ErrorDetail
 from app.schemas.research import StreamEvent
 from app.schemas.runs import RunStatus, RunSummary
+from app.schemas.studio import Approval, RequestedCall, SavedRunRequest
 from app.schemas.workflow import WorkflowRunRequest
 from app.services.knowledge import KnowledgeBase
-from app.services.research import TERMINAL, report_research, sse
+from app.services.research import TERMINAL, RunOptions, report_research, sse
 from app.storage.runs import RunStore
+from app.storage.studio import StudioStore
 from app.tools.network import registry
 
 logger = logging.getLogger("orchiraa.runs")
@@ -33,6 +35,45 @@ class LiveRun:
         self.changed = asyncio.Event()
 
 
+class Approvals:
+    """Pending approval requests and the runs waiting on them."""
+
+    def __init__(self, store: StudioStore, timeout: float):
+        self.store = store
+        self.timeout = timeout
+        self.waiters: dict[UUID, asyncio.Future] = {}
+
+    def open(self, run_id: UUID, task_id: int, calls: list[RequestedCall]) -> Approval:
+        return self.store.open_approval(run_id, task_id, calls)
+
+    async def wait(self, approval_id: UUID) -> Approval:
+        future = self.waiters[approval_id] = asyncio.get_running_loop().create_future()
+        try:
+            async with asyncio.timeout(self.timeout):
+                return await future
+        except TimeoutError:
+            return self._close(approval_id)
+        except asyncio.CancelledError:
+            self._close(approval_id)
+            raise
+        finally:
+            self.waiters.pop(approval_id, None)
+
+    def decide(self, approval_id: UUID, approve: bool, actor: str) -> Approval:
+        approval = self.store.decide(approval_id, "approved" if approve else "rejected", actor)
+        future = self.waiters.get(approval_id)
+        if future and not future.done():
+            future.set_result(approval)
+        return approval
+
+    def _close(self, approval_id: UUID) -> Approval:
+        try:
+            return self.store.decide(approval_id, "expired", None)
+        except StudioError:
+            # An operator decided in the same moment. The decision stands.
+            return self.store.approval(approval_id)
+
+
 class RunManager:
     """Runs research in the background. Readers can join, leave and rejoin without affecting a run."""
 
@@ -41,21 +82,30 @@ class RunManager:
         self.settings = settings
         self.slots = slots
         self.knowledge = knowledge
+        self.studio = StudioStore(store.db)
+        self.approvals = Approvals(self.studio, settings.approval_timeout_seconds)
         self.live: dict[UUID, LiveRun] = {}
         self.closing = False
         # Runs still marked as running belong to a backend that stopped without finishing them.
         for run_id in store.running():
             self._interrupt(run_id)
+        self.studio.expire_pending()
 
-    def start(self, run_id: UUID, body: WorkflowRunRequest, provider: ModelProvider) -> RunSummary:
+    def start(self, run_id: UUID, body: SavedRunRequest, provider: ModelProvider) -> RunSummary:
+        template = self.studio.template(body.template_id) if body.template_id else None
+        request = WorkflowRunRequest(objective=body.objective,
+                                     max_tasks=body.max_tasks or (template.max_tasks if template else None))
+        options = RunOptions(guidance=self.studio.guidance(), gate=self.approvals, **({} if template is None else dict(
+            tools=template.tools, max_revisions=template.max_revisions, approval=template.approval)))
         self.slots.take()
         try:
-            self.store.create(run_id, body.objective, body.max_tasks)
+            self.store.create(run_id, request.objective, request.max_tasks,
+                              template.template_id if template else None, template.name if template else None)
         except BaseException:
             self.slots.give_back()
             raise
         live = self.live[run_id] = LiveRun()
-        live.task = asyncio.create_task(self._execute(run_id, body, provider))
+        live.task = asyncio.create_task(self._execute(run_id, request, provider, options))
         # A callback also settles a run that was cancelled before its task first ran.
         live.task.add_done_callback(lambda task: self._settle(run_id, task))
         return self.get(run_id)
@@ -101,7 +151,8 @@ class RunManager:
             await asyncio.wait(tasks)
         self.store.close()
 
-    async def _execute(self, run_id: UUID, body: WorkflowRunRequest, provider: ModelProvider) -> None:
+    async def _execute(self, run_id: UUID, body: WorkflowRunRequest, provider: ModelProvider,
+                       options: RunOptions) -> None:
         results = []
 
         def publish(event: StreamEvent) -> None:
@@ -109,7 +160,8 @@ class RunManager:
             if event.type == "run_completed":
                 results.append(event.result)
 
-        await report_research(provider, self.settings, registry(self.settings, self.knowledge), run_id, body, publish)
+        await report_research(provider, self.settings, registry(self.settings, self.knowledge), run_id, body, publish,
+                              options)
         if results and self.knowledge is not None:
             # The run is already saved as completed. Memory is best effort and still holds the model slot.
             try:

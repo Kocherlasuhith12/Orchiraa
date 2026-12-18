@@ -10,7 +10,10 @@
 | 6 · Operational readiness | Tested workflows, state and UI contracts | Complete in 0.9.0. Saved runs, token authentication, rate limits, CI, containers, deployment with rollback, provider switching, token accounting and OpenTelemetry (decisions 019–027) |
 | 7 · Documents and memory | Saved runs and the research tool boundary | 0.10.0. Uploaded documents and recall of earlier runs as read-only research tools, with embeddings in the run database (decision 028). Verify a live run that cites a document and a later recall |
 | 8 · Security and accounts | Saved runs and token authentication | 0.11.0. Accounts with viewer, operator and admin roles, server-side revocable sessions, an audit log, security headers, API docs by environment, and dependency audits in CI (decision 029) |
+| 9 · Product dashboard and workflow studio | Accounts, saved runs and documents | 0.12.0. Fifteen screens from the owner's blueprint: landing, sign-in and sign-up, dashboard, playground, live monitor, evidence explorer, report viewer with Markdown and PDF export, knowledge base, tool registry, history, analytics, settings, workflow builder, agent studio and approval center. Templates, agent guidance and human approval of tool calls (decision 030) |
+| 10 · Optimization and testing | Phase 9 | Planned last, with public deployment |
+| 11 · Public deployment | Phase 10 | Planned last |
 
 ## Recommended next increment
 
-Next candidates: human approval of a step, which Phase 5 named but did not build, and a performance pass on the local model's run time.
+Verify a live template run with approval against Ollama, then optimization and testing.

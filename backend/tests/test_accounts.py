@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.api import accounts as accounts_api
-from app.api import routes as main_api
+from app.api import routes as main_api, studio as studio_api
 from app.api.routes import get_provider
 from app.core.config import Settings
 from app.core.logging import JsonFormatter
@@ -60,7 +60,7 @@ async def signed_in(client, username, password=PASSWORD):
 
 def test_every_route_states_a_role():
     """Authorization never depends on docs settings or on remembering a check inside a handler."""
-    for router in (main_api.router, accounts_api.router):
+    for router in (main_api.router, accounts_api.router, studio_api.router):
         for route in router.routes:
             roles = [getattr(d.dependency, "required_role", None) for d in route.dependencies]
             if route.path in OPEN_PATHS:
@@ -268,10 +268,10 @@ def test_production_refuses_public_docs():
 async def test_version_3_database_gains_accounts(tmp_path):
     path = tmp_path / "v3.db"
     store = RunStore(path, 10)
-    store.db.executescript("BEGIN; DROP TABLE sessions; DROP TABLE users; DROP TABLE audit; "
+    store.db.executescript("BEGIN; DROP TABLE approvals; DROP TABLE templates; DROP TABLE agent_guidance; ALTER TABLE runs DROP COLUMN template_id; ALTER TABLE runs DROP COLUMN template_name; DROP TABLE sessions; DROP TABLE users; DROP TABLE audit; "
                            "PRAGMA user_version = 3; COMMIT;")
     store.close()
     store = RunStore(path, 10)
-    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 4
+    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 5
     assert store.db.execute("SELECT COUNT(*) FROM audit").fetchone()[0] == 0
     store.close()

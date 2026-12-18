@@ -1,13 +1,8 @@
-import { advice, agentLabel, seconds, tokens, type Run, type Step } from "@/lib/run";
-import type { Evidence, Report, Review, SavedRun, Task } from "@/lib/types";
-
-const SOURCES: Record<string, string> = {
-  calculator: "Calculator", datetime: "Clock", wikipedia_search: "Wikipedia", web_search: "Web search",
-  document_search: "Your documents", run_memory_search: "Earlier runs",
-};
+import { advice, agentLabel, seconds, toolLabel, type Run, type Step } from "@/lib/run";
+import type { Evidence, Report, Review, Task } from "@/lib/types";
 
 // Source addresses come from outside, so only ordinary web links become clickable.
-const isWebLink = (url?: string | null): url is string => !!url && /^https?:\/\//i.test(url);
+export const isWebLink = (url?: string | null): url is string => !!url && /^https?:\/\//i.test(url);
 
 export function Steps({ steps }: { steps: Step[] }) {
   return (
@@ -59,7 +54,7 @@ export function EvidenceList({ evidence, numbers }: { evidence: Evidence[]; numb
               ? <a href={item.source_url} target="_blank" rel="noopener noreferrer">{item.source_title}</a>
               : item.source_title}
           </h3>
-          <p className="text-soft">{SOURCES[item.source_type] ?? item.source_type}, task {item.task_id}</p>
+          <p className="text-soft">{toolLabel(item.source_type)}, task {item.task_id}</p>
           <p className="mt-1 whitespace-pre-line">{item.excerpt}</p>
         </li>
       ))}
@@ -103,31 +98,6 @@ export function ReportView({ report, numbers }: { report: Report; numbers: Map<s
   );
 }
 
-const OUTCOMES: Record<SavedRun["status"], string> = {
-  running: "Running", completed: "Finished", failed: "Failed", cancelled: "Cancelled", interrupted: "Interrupted",
-};
-
-export function SavedRuns({ runs, current, onOpen }: {
-  runs: SavedRun[]; current?: string; onOpen: (run: SavedRun) => void;
-}) {
-  if (runs.length === 0) return <p className="text-soft">Runs appear here and stay after a reload.</p>;
-  return (
-    <ul className="divide-y divide-line" aria-label="Saved runs">
-      {runs.map((run) => (
-        <li key={run.run_id}>
-          <button type="button" className="saved" aria-current={run.run_id === current} onClick={() => onOpen(run)}>
-            <span className="truncate">{run.objective}</span>
-            <span className="shrink-0 text-soft">
-              {OUTCOMES[run.status]}, {new Date(run.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
-              {tokens(run.token_usage) && `, ${tokens(run.token_usage)}`}
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export function Failure({ run }: { run: Run }) {
   if (!run.error) return null;
   const stopped = run.steps.findLast((step) => step.state === "failed");
@@ -136,8 +106,8 @@ export function Failure({ run }: { run: Run }) {
     : stopped ? `Stopped at “${agentLabel(stopped.agent)}”`
     : run.steps.length ? "Stopped between steps" : "The run did not start";
   return (
-    <div role="alert" className="border-4 border-alarm bg-panel p-5">
-      <h2 className="text-xl font-bold">{title}</h2>
+    <div role="alert" className="card border-2 border-alarm! bg-alarm-wash p-5">
+      <h2 className="text-xl font-bold text-alarm">{title}</h2>
       <p className="mt-1">{run.error.message} {advice(run.error.code)}</p>
       <p className="mt-2 text-sm text-soft">
         {run.error.code}{run.error.request_id && `, request ${run.error.request_id}`}

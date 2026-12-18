@@ -130,9 +130,9 @@ async def test_cancel_stops_the_model_call_and_frees_the_slot(clean_environment)
 
 async def test_cancel_before_the_first_step(clean_environment):
     async with server(Gate()) as client:
-        from app.schemas.workflow import WorkflowRunRequest
+        from app.schemas.studio import SavedRunRequest
         run_id = uuid4()
-        client.manager.start(run_id, WorkflowRunRequest(objective="Test"), None)
+        client.manager.start(run_id, SavedRunRequest(objective="Test"), None)
         assert (await client.manager.cancel(run_id)).status == "cancelled"
         assert [e["type"] for e in await events(client, run_id)] == ["run_cancelled"]
 

@@ -157,6 +157,26 @@ class AuthError(AppError):
         self.status_code, self.message = self.MESSAGES[code]
 
 
+class StudioError(AppError):
+    """Templates, agent guidance, approvals and self sign-up."""
+
+    MESSAGES = {
+        "template_not_found": (404, "No workflow template has this ID."),
+        "template_name_taken": (409, "Another workflow template already uses this name."),
+        "template_tools_invalid": (422, "A workflow template names a tool this backend does not have."),
+        "agent_not_found": (404, "No agent has this name."),
+        "approval_not_found": (404, "No approval request has this ID."),
+        "approval_not_pending": (409, "This approval request was already decided."),
+        "approval_rejected": (409, "An operator rejected the run's tool calls."),
+        "approval_expired": (408, "No operator decided on the run's tool calls in time."),
+        "registration_disabled": (403, "Self sign-up is off. Ask an administrator for an account."),
+    }
+
+    def __init__(self, code: str):
+        self.code = code
+        self.status_code, self.message = self.MESSAGES[code]
+
+
 class ProviderFailure(AppError):
     status_code = 502
     code = "provider_failure"

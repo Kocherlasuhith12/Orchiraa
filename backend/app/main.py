@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from app.api.boundary import ApiCors, RequestBoundary, register_handlers
 from app.api.accounts import router as accounts_router
 from app.api.routes import router
+from app.api.studio import router as studio_router
 from app.storage.accounts import AccountStore
 from app.core.config import Settings
 from app.core.logging import configure_logging
@@ -56,9 +57,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_handlers(app)
     app.include_router(router)
     app.include_router(accounts_router)
+    app.include_router(studio_router)
     app.add_middleware(RequestBoundary, settings=config)
     if config.cors_origins:
         app.add_middleware(ApiCors, allow_origins=config.cors_origins, allow_credentials=True,
-                           allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Authorization", "Content-Type"],
+                           allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Authorization", "Content-Type"],
                            expose_headers=["X-Request-ID", "Retry-After"])
     return app
