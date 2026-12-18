@@ -120,9 +120,26 @@ docker compose logs -f backend
 docker compose down      # stops both, keeps saved runs
 ```
 
-Open http://localhost:3000 and sign in with the token. Both ports listen on 127.0.0.1 only. [compose.yaml](compose.yaml) passes `.env` to the backend and overrides three values: the Ollama URL becomes `http://host.docker.internal:11434`, the database moves to `/data/orchiraa.db` in the named volume `orchiraa-data`, and CORS allows the dashboard on ports 3000. Saved runs survive `down` and rebuilds. `docker compose down -v` deletes them.
+Open http://localhost:3000 and sign in with the token. Both ports listen on 127.0.0.1 only. [compose.yaml](compose.yaml) passes `.env` to the backend and overrides three values: the Ollama URL becomes `http://host.docker.internal:11434`, the database moves to `/data/orchiraa.db` in the volume `orchiraa_orchiraa-data`, and CORS allows the dashboard on ports 3000. Saved runs survive `down` and rebuilds. `docker compose down -v` deletes them. Plain compose commands tag images `dev`. The deploy scripts below tag them with the commit.
 
 Both images run as non-root users on a read-only file system, without Linux capabilities, and with health checks. The base images are Debian slim, pinned by digest. The backend image installs from the lock file and fails its build if `pip check` fails. The dashboard image is a standalone Next.js build. It calls port 8000 on the page's host name. To point it elsewhere, rebuild with the `NEXT_PUBLIC_API_URL` build argument.
+
+## Deploy and roll back
+
+Deployment targets this PC. Run the scripts from the root in Windows PowerShell:
+
+```powershell
+.\infrastructure\deploy.ps1                 # deploy the current commit
+.\infrastructure\rollback.ps1               # back to the version before it
+.\infrastructure\rollback.ps1 -To <tag>     # or to a kept version
+.\infrastructure\restore.ps1 -Backup <file> # put back a database backup
+```
+
+`deploy.ps1` refuses uncommitted changes unless you pass `-AllowDirty`, and refuses while runs are active unless you pass `-Force`. It builds both images tagged with the short commit hash, stops the running version, and backs up the saved-runs database to `data\backups`. It then starts the new version and checks it: both containers healthy, the expected image tags running, `/health` ok, 401 without a token, the saved-runs list readable with the token, and the dashboard answering. If a check fails, the previous version starts again by itself. Exit code 0 means deployed, 1 means failed and rolled back, 2 means failed without a rollback or stopped by an error.
+
+`rollback.ps1` only switches the code. Runs saved since the deploy stay. If an older version cannot read the database, for example after a schema change, run `restore.ps1` with the backup that deploy printed. A restore first saves the current database as another backup, and it replaces the database only after the copy passes an integrity check. Runs saved after the restored backup are lost, which is why a rollback never restores on its own.
+
+`data\deploy\state.json` records the current and previous versions and the last 50 actions. After a successful deploy, the script keeps the images of the current version, the previous one and the last three good deploys, and removes the rest, including images of failed deploys. Backups are not removed. Both folders are git-ignored, and backups hold the same plain text as the database.
 
 ## Configuration
 

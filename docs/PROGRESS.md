@@ -1,5 +1,34 @@
 # Phase 06 · Operational readiness · 0.8.0
 
+Pending in Phase 6: provider switching, token accounting and OpenTelemetry.
+
+## Deployment and rollback · 2026-12-18
+
+See decision 024. New files: `infrastructure/common.ps1`, `deploy.ps1`, `rollback.ps1` and `restore.ps1`. `compose.yaml` tags images with `IMAGE_TAG`, defaulting to `dev`, labels them with the revision, and fixes the volume name. The drill ran on this PC against the real containers, before the scripts were committed, so tags carry a `-dirty-<time>` suffix.
+
+| Drill | Result |
+| --- | --- |
+| First deploy | healthy, exit 0, 20 s |
+| Second deploy | backup of 2 runs, healthy, exit 0 |
+| Deploy a release that raises at startup | checks failed, previous version back and healthy, exit 1, 20 s. State records `deploy failed` then `auto-rollback ok` |
+| Manual rollback after adding a run | earlier version healthy, all 3 runs kept, exit 0, 16 s |
+| Restore a 2-run backup | 3-run safety backup saved first, 2 runs restored, healthy, exit 0, 9 s |
+| Restore the 3-run safety backup | 3 runs back, exit 0 |
+| Restore with a name outside `data\backups` | refused, exit 2 |
+| Deploy while a run is active | refused before building, exit 2 |
+| Deploy after cancelling it | backup of 5 runs, healthy, exit 0, 18 s. Removed the failed drill images and the old `0.8.0` tag |
+| Backend suite afterwards | 206 passed, 5 skipped |
+
+The drill found five bugs, all fixed and rerun:
+
+* The backup helper mounted `orchiraa-data`, but compose names the volume `orchiraa_orchiraa-data`. Docker created an empty volume, and the first backup reported no database. The volume name is now fixed in compose, and the helper refuses to run when the volume is missing. The empty volume was removed.
+* `docker compose up` itself fails when the backend is unhealthy. The script threw before its checks and never rolled back. A failed `up` now counts as a failed check.
+* In the restore script, PowerShell read `$name?mode` as one variable name, so SQLite opened an empty file. Because the old code deleted the database first, that restore emptied the live database. Restores now copy into a temporary file, check it, then swap it in. The data came back from the safety backup that the same restore had made, using `-Force`.
+* A trap in the shared file did not cover the calling script, so errors exited 1, the code for "rolled back". Each script now has its own trap and exits 2.
+* Image cleanup kept failed builds and removed good ones. It now keeps only successful deploys.
+
+Not tested: a rollback across a schema change, because no release has changed the schema yet. A deploy of a clean commit follows the commit.
+
 ## Containers · 2026-12-18
 
 See decision 023. Docker Desktop was installed with winget, and the engine reports version 29.10.2. New files: `backend/Dockerfile`, `frontend/Dockerfile`, a `.dockerignore` for each, and `compose.yaml`. `core/config.py` accepts `host.docker.internal` as the Ollama host. `next.config.ts` builds standalone output when `NEXT_OUTPUT=standalone`. CI gained an image job.
@@ -28,7 +57,7 @@ Live pytest suite (`-m live --live-ollama`, local `qwen3:4b` on 100% CPU, outsid
 
 The failure was `test_live_ollama_run`: `POST /api/v1/agents/run` returned 502 `provider_failure` after 100 s, and the same test passed on the rerun. The likely cause is the documented one: in auto mode `qwen3:4b` thinks by default and can spend the 1024-token budget before writing a final answer. This was not confirmed, because outputs are not logged. These tests run the backend in process against loopback Ollama, so the containers are not involved.
 
-Not yet verified: sign-in in a browser against the containers.
+Browser sign-in against the containers: a headless Chromium script signed in on both localhost:3000 and 127.0.0.1:3000. The token came from the backend container's environment and was never printed. Each host showed "Ready. qwen3:4b, 4 of 4 tools available" and an HttpOnly, SameSite=Strict cookie for that host, stayed signed in after a reload, and returned to "Sign in to continue" after sign-out.
 
 ## Continuous integration · 2026-12-18
 

@@ -219,6 +219,18 @@ flowchart LR
 
 `compose.yaml` builds `backend/Dockerfile` and `frontend/Dockerfile`. The browser calls both containers directly, so the dashboard container never talks to the backend. The backend health check calls `/health` inside the container, and the dashboard starts only after the backend is healthy. Stopping the stack sends SIGTERM through `init`, and the normal shutdown marks active runs interrupted. See decision 023.
 
+### Deploy, rollback and restore
+
+```mermaid
+flowchart LR
+  Build[build images tagged by commit] --> Stop[stop old version] --> Backup[back up database] --> Start[start new version] --> Check{checks pass?}
+  Check -->|yes| Record[record current and previous]
+  Check -->|no| Previous[start previous version] --> Recheck{checks pass?}
+  Recheck -->|no| Restore[operator runs restore.ps1]
+```
+
+`infrastructure/common.ps1` holds the shared steps. `Start-Release` runs `docker compose up` with `IMAGE_TAG` set and then `Test-Release`. Authenticated checks run Python inside the backend container. Backups and restores run in a short-lived container from the backend image, with the data volume and `data\backups` mounted. See decision 024.
+
 ## Authentication · 0.7.0
 
 `api/boundary.py` checks every request before routing: first the Host name against `ORCHIRAA_ALLOWED_HOSTS`, then a Bearer token or session cookie, unless the path is open. `core/security.py` holds the checks and signs session values. The sign-in route in `api/routes.py` sets the cookie. A router-level `HTTPBearer` dependency only adds the Authorize button to `/docs`; it enforces nothing. Tests set a known token and host list through environment variables in `conftest.py`.

@@ -4,8 +4,12 @@ name: orchiraa
 
 services:
   backend:
-    build: ./backend
-    image: orchiraa-backend:0.8.0
+    build:
+      context: ./backend
+      labels:
+        org.opencontainers.image.revision: ${IMAGE_TAG:-dev}
+    # infrastructure/deploy.ps1 sets IMAGE_TAG to the commit. Plain compose use gets "dev".
+    image: orchiraa-backend:${IMAGE_TAG:-dev}
     # The token and limits come from .env. Container-specific values below take precedence.
     env_file: .env
     environment:
@@ -29,8 +33,11 @@ services:
     restart: unless-stopped
 
   dashboard:
-    build: ./frontend
-    image: orchiraa-dashboard:0.8.0
+    build:
+      context: ./frontend
+      labels:
+        org.opencontainers.image.revision: ${IMAGE_TAG:-dev}
+    image: orchiraa-dashboard:${IMAGE_TAG:-dev}
     depends_on:
       backend:
         condition: service_healthy
@@ -47,3 +54,5 @@ services:
 
 volumes:
   orchiraa-data:
+    # Fixed name, so the deploy scripts' backup helper mounts the same volume.
+    name: orchiraa_orchiraa-data

@@ -24,6 +24,16 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 024 · Deployment to this PC with a tested rollback
+
+The owner chose this PC as the deployment target, images built locally and tagged by commit, and a database backup before each deploy. No registry, cloud account or remote host is involved. Three PowerShell scripts in `infrastructure` deploy, roll back and restore. Windows PowerShell 5.1 is the documented shell, so the scripts need nothing else installed.
+
+A deploy stops the old version before it starts the new one. The run store holds an exclusive SQLite lock, so two backends cannot share the file, and a consistent backup needs the backend stopped. The downtime is the restart, about 15 seconds. A deploy refuses while runs are active, because stopping the backend ends them as interrupted.
+
+Rollback switches code, not data. Restoring the backup on every rollback would silently delete runs saved after the deploy. The schema version check in `RunStore` makes an older backend refuse a newer database at startup, so the rollback checks catch that case, and the operator then restores the backup on purpose. The current schema is version 1 and no release has changed it yet.
+
+The checks after a start go beyond container health: tags, authentication, an authenticated database read and the dashboard. The token stays inside the backend container; the scripts run the authenticated check there and never read `.env`. The backup helper runs as the backend's user, without network, and refuses to run if the data volume is missing, because Docker would otherwise create an empty one and back up nothing. The volume name is fixed in compose for the same reason.
+
 ## 023 · Containers with Ollama on the host
 
 The owner chose Docker Desktop, Debian slim base images, Ollama on the host, and two images for the backend and dashboard under one compose file. Ollama stays outside Docker, so the 2.5 GB model is not downloaded twice and GPU access needs no container setup. The backend reaches it at `host.docker.internal`. The Ollama URL check previously accepted loopback names only. It now also accepts that exact name, which container runtimes map to this machine. Other names, suffixes and credentials in the URL are still refused. Outside a container the name does not resolve, so the check stays as strict for local runs.
