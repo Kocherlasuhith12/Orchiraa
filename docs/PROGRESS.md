@@ -38,6 +38,8 @@ Pushed in `0f0381c`; its CI run was not checked. `deploy.ps1 -AllowDirty` deploy
 
 The owner asked that the landing page's "Start a research run" and "Open the dashboard" lead to sign-in, not straight into the app with a remembered session. Both now open the sign-in page with the destination as `next`. When a session already exists, that page names the account and offers "Continue" or "Use another account", which signs out and shows the form. A new browser test covers this; 23 browser tests passed.
 
+Pushed in `9f0a237`; its CI run was not checked. `deploy.ps1 -AllowDirty` deployed it as `9f0a2370c642-dirty-20261219014744`, with only the blank line in `backend/tests/test_live.py` uncommitted. It backed up 7 runs and exited 0. On the deployed site, signed out, "Open the dashboard" opened `/sign-in?next=%2Fdashboard` and signing in as the owner led to the dashboard. Signed in, "Start a research run" opened `/sign-in?next=%2Fplayground`, which named the owner's account with Continue and Use another account.
+
 # Phase 09 · Product dashboard and workflow studio · 0.14.0
 
 ## Fewer model calls for simple questions · 2026-12-18
