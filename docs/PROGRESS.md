@@ -30,6 +30,8 @@ The owner found the dashboard too plain and asked for a black, ChatGPT-like look
 | Dashboard | typecheck and lint clean, 22 browser tests passed. A long run title first widened the phone layout to 494 px; the dashboard grid now lets its columns shrink |
 | Screens | dashboard, playground, analytics, history, landing and live monitor checked in screenshots in dark and light mode against the mock backend |
 
+Pushed in `f31c197`; its CI run was not checked. `deploy.ps1 -AllowDirty` deployed it as `f31c1977e74a-dirty-20261219011914`. The only uncommitted change was a blank line in `backend/tests/test_live.py`, which is not in the images. It backed up 7 runs and exited 0. Signed in as the owner, the deployed dashboard showed the new design with the saved runs: 7 runs, 2 completed, a 29% success rate, the recent runs and the agent team. The Failed total now counts only failed runs and lists the 5 cancelled or interrupted ones under it. The old dashboard counted interrupted runs as failed.
+
 # Phase 09 · Product dashboard and workflow studio · 0.14.0
 
 ## Fewer model calls for simple questions · 2026-12-18
