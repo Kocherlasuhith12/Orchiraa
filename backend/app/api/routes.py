@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 
-from app.core.errors import InvalidToken, ProviderFailure, TooManyAttempts, ProviderTimeout, ProviderUnavailable
+from app.core.errors import InvalidToken, KnowledgeError, ProviderFailure, TooManyAttempts, ProviderTimeout, ProviderUnavailable
 from app.providers.base import ModelProvider
 from app.schemas.api import ErrorResponse, Health, RunRequest, RunResponse, SignIn, SystemStatus
 from app.schemas.workflow import WorkflowRunRequest, WorkflowRunResponse
@@ -17,7 +17,9 @@ from app.services.research import ResearchWorkflow, stream_research
 from app.tools.network import registry
 from app.core.security import COOKIE
 from app.schemas.runs import RunList, RunSummary
+from app.schemas.knowledge import DocumentKind, DocumentList, DocumentSummary
 from app.services.execution import ExecutionService
+from app.services.knowledge import UPLOAD_TYPES, KnowledgeBase
 from app.services.runs import RunManager
 from app.services.workflow import WorkflowService
 
@@ -46,6 +48,21 @@ async def get_runs(request: Request) -> RunManager:
 
 
 Runs = Annotated[RunManager, Depends(get_runs)]
+
+
+def knowledge_of(request: Request) -> KnowledgeBase | None:
+    # Apps used without their lifespan, as in some tests, have no document store.
+    return getattr(request.app.state, "knowledge", None)
+
+
+async def get_knowledge(request: Request) -> KnowledgeBase:
+    knowledge = knowledge_of(request)
+    if knowledge is None:
+        raise KnowledgeError("knowledge_disabled")
+    return knowledge
+
+
+Knowledge = Annotated[KnowledgeBase, Depends(get_knowledge)]
 
 
 async def get_service(provider: Provider) -> ExecutionService:
@@ -133,7 +150,7 @@ async def run_workflow(body: WorkflowRunRequest, request: Request,
 
 @router.get("/api/v1/tools")
 async def available_tools(request: Request) -> ToolCatalog:
-    return ToolCatalog(tools=registry(request.app.state.settings).describe())
+    return ToolCatalog(tools=registry(request.app.state.settings, knowledge_of(request)).describe())
 
 
 @router.post("/api/v1/workflows/research/run", dependencies=[ModelSlot], responses={
@@ -141,7 +158,7 @@ async def available_tools(request: Request) -> ToolCatalog:
 })
 async def run_research(body: WorkflowRunRequest, request: Request, provider: Provider) -> ResearchResponse:
     settings = request.app.state.settings
-    return await ResearchWorkflow(provider, settings, registry(settings), request.state.request_id, body).run()
+    return await ResearchWorkflow(provider, settings, registry(settings, knowledge_of(request)), request.state.request_id, body).run()
 
 
 class EventStream(StreamingResponse):
@@ -174,7 +191,7 @@ async def stream_research_run(body: WorkflowRunRequest, request: Request, provid
     settings = request.app.state.settings
     slots = request.app.state.model_slots
     slots.take()
-    events = stream_research(provider, settings, registry(settings), request.state.request_id, body)
+    events = stream_research(provider, settings, registry(settings, knowledge_of(request)), request.state.request_id, body)
     return event_stream(events, release=slots.give_back)
 
 
@@ -215,3 +232,31 @@ async def follow_run(run_id: UUID, runs: Runs,
 async def cancel_run(run_id: UUID, runs: Runs) -> RunSummary:
     """Stop an active run. A finished run is returned unchanged."""
     return await runs.cancel(run_id)
+
+
+@router.post("/api/v1/documents", status_code=201, dependencies=[ModelSlot], openapi_extra={
+    "requestBody": {"required": True, "content": {t: {"schema": {"type": "string", "format": "binary"}}
+                                                  for t in UPLOAD_TYPES}}
+}, responses={code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422, 502, 503, 504)})
+async def upload_document(request: Request, knowledge: Knowledge,
+                          title: Annotated[str, Query(min_length=1, max_length=200, pattern=r"\S")]) -> DocumentSummary:
+    """Upload UTF-8 text, Markdown or a text PDF as the raw body. It is chunked and embedded for document_search."""
+    media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    return await knowledge.upload(title.strip(), media_type, await request.body())
+
+
+@router.get("/api/v1/documents", responses={422: {"model": ErrorResponse}})
+async def list_documents(request: Request, limit: Annotated[int, Query(ge=1, le=500)] = 100,
+                         kind: DocumentKind | None = None) -> DocumentList:
+    """List uploaded documents and run memories, newest first. Works while documents are off."""
+    knowledge = knowledge_of(request)
+    if knowledge is None:
+        return DocumentList(enabled=False, embed_model=None, documents=[])
+    return knowledge.catalog(limit, kind)
+
+
+@router.delete("/api/v1/documents/{document_id}", status_code=204,
+               responses={code: {"model": ErrorResponse} for code in (404, 422, 503)})
+async def delete_document(document_id: UUID, knowledge: Knowledge) -> Response:
+    knowledge.delete(document_id)
+    return Response(status_code=204)

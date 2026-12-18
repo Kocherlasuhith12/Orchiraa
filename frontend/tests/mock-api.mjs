@@ -26,6 +26,7 @@ const usage = (calls) => ({ input_tokens: calls * 1200, output_tokens: calls * 3
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const FINAL = { run_completed: "completed", run_failed: "failed", run_cancelled: "cancelled" };
 const runs = new Map();
+const documents = new Map();
 const TOKEN = "mock-token-for-browser-tests-0123456789";
 let session = "";
 
@@ -132,6 +133,25 @@ createServer(async (request, response) => {
   }
   if (url.pathname === "/api/v1/tools") {
     return json(200, { tools: [{ name: "calculator", available: true }, { name: "web_search", available: false }] });
+  }
+
+  if (url.pathname.startsWith("/api/v1/documents")) {
+    const id = url.pathname.split("/")[4];
+    if (request.method === "DELETE") {
+      if (!documents.delete(id)) return refuse(404, "document_not_found", "No document has this ID.");
+      response.writeHead(204);
+      return response.end();
+    }
+    if (request.method === "POST") {
+      const type = request.headers["content-type"];
+      if (!raw.trim()) return refuse(422, "document_empty", "The document contains no text.");
+      const item = { document_id: randomUUID(), kind: "upload", title: url.searchParams.get("title"), media_type: type,
+        run_id: null, characters: raw.length, chunk_count: Math.ceil(raw.length / 1000), searchable: true,
+        created_at: new Date().toISOString() };
+      documents.set(item.document_id, item);
+      return json(201, item);
+    }
+    return json(200, { enabled: true, embed_model: "mock-embed", documents: [...documents.values()].reverse() });
   }
 
   const [, , , , id, action] = url.pathname.split("/");

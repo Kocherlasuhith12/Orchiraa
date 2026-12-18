@@ -19,6 +19,7 @@ from app.schemas.api import ErrorDetail
 from app.schemas.supervised import VerificationOutput
 from app.schemas.workflow import ExecutionPlan, PlanTask
 from app.tools.executor import ToolExecutor, event
+from app.tools.network import DOCUMENT_TOOLS
 from app.tools.registry import ToolError
 from app.services.usage import TokenMeter, metered
 from app.core.telemetry import Status, StatusCode, detached_span, span
@@ -171,7 +172,9 @@ class ResearchWorkflow:
         basis = ["model_generated_analysis"]
         if any(r.source_url for r in sources):
             basis.append("retrieved_evidence_assisted_analysis")
-        if any(r.source_url is None for r in sources):
+        if any(r.source_type in DOCUMENT_TOOLS for r in sources):
+            basis.append("stored_document_assisted_analysis")
+        if any(r.source_url is None and r.source_type not in DOCUMENT_TOOLS for r in sources):
             basis.append("deterministic_tool_results")
         self.report = PublishedResearchReport(**report.model_dump(), sources=sources, basis=basis,
                                               review_limitations=caveats)

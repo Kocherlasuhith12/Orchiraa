@@ -1,4 +1,4 @@
-# HTTP API · 0.9.0
+# HTTP API · 0.10.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless, except saved runs (0.6.0).
 
@@ -218,6 +218,10 @@ The HTTP server can reject invalid network traffic before the application receiv
 | datetime | timezone (default UTC), format (iso or date) | Actual timestamp or local date |
 | wikipedia_search | query, limit (1–3, default 1) | Title, canonical page-ID link and the start of the article introduction |
 | web_search | Same search schema | Actual provider title, URL and snippet when configured |
+| document_search (0.10.0) | Same search schema | Up to `limit` uploaded passages: title "<document> · part N", the passage, no URL |
+| run_memory_search (0.10.0) | Same search schema | Up to `limit` passages of earlier run reports: title "Earlier run: <objective>", no URL |
+
+The two document tools are available only when an embedding model is set and something of their kind is stored. When no passage reaches `ORCHIRAA_KNOWLEDGE_MIN_SCORE`, they return one record titled "Document search" or "Run memory" that says so. A report citing them gets `stored_document_assisted_analysis` in `basis`.
 
 `POST /api/v1/workflows/research/run` accepts `{"objective":"Use the calculator to multiply 17 by 23.","max_tasks":1}`. The response carries execution_id, status, objective, plan, research_findings, evidence, analysis_findings, verification_results, final_report, tool_execution_trace, agent_execution_trace, model_calls, tool_calls, steps_executed and duration_ms. Each report section cites evidence_ids. The server resolves those IDs into the report's sources. OpenAPI at /openapi.json gives the complete property types. The execution ID matches X-Request-ID.
 
@@ -265,3 +269,28 @@ Status is running, completed, failed, cancelled or interrupted. Events use the S
 To follow a run, remember the last sequence received and reconnect with `after` set to it. Events are never repeated or skipped. Invalid run IDs and query values return 422 `invalid_request`. A cancel request without `Content-Type: application/json` returns 415, so a cross-site form cannot cancel a run.
 
 The oldest finished runs are removed when the saved count passes `ORCHIRAA_RUNS_MAX_SAVED`. There is no delete route. To remove all saved runs, stop the backend and delete the database file.
+
+## Documents and run memory (0.10.0)
+
+| Route | Result |
+| --- | --- |
+| `POST /api/v1/documents?title=<1–200 characters>` | Body is the raw file with `Content-Type` `text/plain`, `text/markdown` or `application/pdf`, up to `ORCHIRAA_KNOWLEDGE_MAX_UPLOAD_BYTES`. **201** with a document summary. Holds a model slot while embedding, so **409** `run_limit_reached` while a run is active |
+| `GET /api/v1/documents?limit=100&kind=upload\|run` | `{"enabled", "embed_model", "documents": [...]}`, newest first. limit 1–500. Answers with `enabled: false` and no documents when no embedding model is set |
+| `DELETE /api/v1/documents/{document_id}` | **204**. Removes the document or memory and its passages. **404** `document_not_found` |
+
+```json
+{"document_id":"0b7c…","kind":"upload","title":"Kestrel memo","media_type":"text/plain","run_id":null,"characters":212,"chunk_count":1,"embed_model":"nomic-embed-text","searchable":true,"created_at":"2026-12-18T11:30:02Z"}
+```
+
+`kind` is `upload` or `run`. A run memory has `run_id` and `media_type` `text/plain`. It is added after a saved run completes, from the report's title, summary, sections, findings, conclusion and limitations. Memory indexing failures are logged and do not change the run's status. `searchable` is false when the document was embedded with a different model than the configured one; it is kept but not searched.
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| knowledge_disabled | 503 | No `ORCHIRAA_EMBED_MODEL` |
+| embedding_model_missing | 503 | The embedding model is not installed |
+| unsupported_media_type | 415 | Upload with another content type |
+| body_too_large | 413 | Upload over the byte limit |
+| document_unreadable | 422 | Not UTF-8 text, or an encrypted or broken PDF |
+| document_empty | 422 | No text, as in a scanned PDF |
+| document_too_long | 422 | Over 250,000 characters of text |
+| knowledge_capacity_reached | 409 | No room, even after removing old memories |

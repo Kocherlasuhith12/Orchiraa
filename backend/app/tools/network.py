@@ -94,7 +94,24 @@ class BraveSearch:
         return ToolResult(sources=sources)
 
 
-def registry(settings):
+DOCUMENT_TOOLS = {"document_search": "upload", "run_memory_search": "run"}
+
+
+def knowledge_tools(knowledge, timeout):
+    """Read-only search over uploaded documents and earlier runs. Each is offered only when it has something to search."""
+    tools = []
+    for name, kind in DOCUMENT_TOOLS.items():
+        async def search(args, kind=kind):
+            return ToolResult(sources=await knowledge.search(kind, args.query, args.limit))
+
+        description = ("Search passages of documents the operator uploaded" if kind == "upload"
+                       else "Recall reports of earlier completed research runs")
+        tools.append(Tool(name, description, Search, search,
+                          available=knowledge is not None and knowledge.available(kind), timeout=timeout))
+    return tools
+
+
+def registry(settings, knowledge=None):
     timeout = settings.research_tool_timeout_seconds
     provider: SearchProvider = BraveSearch(settings.brave_api_key, timeout)
 
@@ -118,4 +135,5 @@ def registry(settings):
                          Tool("wikipedia_search", "Retrieve introductions of matching Wikipedia articles", Search, wikipedia, True,
                               timeout=timeout),
                          Tool("web_search", "Retrieve web search snippets", Search, provider.search, True,
-                              available=enabled, timeout=timeout)])
+                              available=enabled, timeout=timeout),
+                         *knowledge_tools(knowledge, timeout)])

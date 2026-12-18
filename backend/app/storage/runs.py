@@ -27,14 +27,46 @@ CREATE TABLE events (
     data TEXT NOT NULL,
     PRIMARY KEY (run_id, sequence)
 ) WITHOUT ROWID;
-PRAGMA user_version = 2;
+{knowledge}
+PRAGMA user_version = 3;
 COMMIT;
 """
+# Uploaded documents and remembered runs, cut into chunks with one embedding each.
+KNOWLEDGE = """
+CREATE TABLE documents (
+    position INTEGER PRIMARY KEY,
+    document_id TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    run_id TEXT UNIQUE,
+    embed_model TEXT NOT NULL,
+    dimensions INTEGER NOT NULL,
+    characters INTEGER NOT NULL,
+    chunk_count INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE chunks (
+    document_id TEXT NOT NULL REFERENCES documents (document_id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    vector BLOB NOT NULL,
+    PRIMARY KEY (document_id, position)
+) WITHOUT ROWID;
+"""
+SCHEMA = SCHEMA.replace("{knowledge}", KNOWLEDGE)
 # Version 2 (0.9.0) adds measured token totals. Runs saved before it keep NULL: their usage was never measured.
 MIGRATE_1_TO_2 = """
 BEGIN;
 ALTER TABLE runs ADD COLUMN token_usage TEXT;
 PRAGMA user_version = 2;
+COMMIT;
+"""
+# Version 3 (0.10.0) adds documents and run memory.
+MIGRATE_2_TO_3 = f"""
+BEGIN;
+{KNOWLEDGE}
+PRAGMA user_version = 3;
 COMMIT;
 """
 COLUMNS = "run_id, objective, max_tasks, status, created_at, finished_at, token_usage"
@@ -65,9 +97,14 @@ class RunStore:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 self.db.executescript(SCHEMA)
-            elif version == 1:
+                version = 3
+            if version == 1:
                 self.db.executescript(MIGRATE_1_TO_2)
-            elif version != 2:
+                version = 2
+            if version == 2:
+                self.db.executescript(MIGRATE_2_TO_3)
+                version = 3
+            if version != 3:
                 raise RuntimeError("The run database was created by a different Orchiraa version.")
         except sqlite3.Error:
             self.db.close()

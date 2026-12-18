@@ -62,7 +62,8 @@ class CitedReport(StrictRecord):
 
 class PublishedResearchReport(CitedReport):
     sources: list[Evidence]
-    basis: list[Literal["model_generated_analysis", "retrieved_evidence_assisted_analysis", "deterministic_tool_results"]]
+    basis: list[Literal["model_generated_analysis", "retrieved_evidence_assisted_analysis",
+                        "stored_document_assisted_analysis", "deterministic_tool_results"]]
     review_limitations: list[Point]
 
 

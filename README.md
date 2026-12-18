@@ -4,7 +4,7 @@
 
 **Multiple Agents. One Intelligence.**
 
-Orchiraa 0.9.0 runs on Ollama or any local server with the OpenAI chat completions API, reports the tokens each run used as the provider measured them, and can send OpenTelemetry traces to a local Jaeger. It requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local inference with read-only tools and returns the captured evidence alongside the report.
+Orchiraa 0.10.0 lets research cite documents you upload and recall the reports of earlier runs. It runs on Ollama or any local server with the OpenAI chat completions API, reports the tokens each run used as the provider measured them, and can send OpenTelemetry traces to a local Jaeger. It requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local inference with read-only tools and returns the captured evidence alongside the report.
 
 ## Start from the folder open in Antigravity
 
@@ -137,6 +137,17 @@ ORCHIRAA_THINKING_MODE=off
 
 Restart the backend, or redeploy. `/api/v1/system/status` then reports `openai_compatible`. From a container, use `http://host.docker.internal:<port>/v1`. Structured steps ask the server for JSON-schema output (`response_format` with `json_schema`), so the server must support it. LM Studio, llama.cpp's server, vLLM and Ollama do. Thinking models such as qwen3 think by default and can spend the whole token budget before answering. `ORCHIRAA_THINKING_MODE=off` sends `reasoning_effort: "none"` to stop that. Leave it at `auto` for a server that rejects that value.
 
+## Documents and run memory
+
+Off until an embedding model is set. Pull one and add it to `.env`, then restart or redeploy:
+
+```text
+ollama pull nomic-embed-text
+ORCHIRAA_EMBED_MODEL=nomic-embed-text
+```
+
+Upload text, Markdown or text PDFs in the dashboard's Documents panel, or with `POST /api/v1/documents?title=...` and the file as the raw body. Each document is cut into passages of about 1,000 characters, embedded by the same provider, and saved in the run database. Research then offers the `document_search` tool. Each saved run that completes has its report remembered the same way, and later runs can search those with `run_memory_search`. Retrieved passages are evidence like any other source: cited by ID, checked by the verifier and listed with the report. Scanned PDFs have no text and are refused. Deleting a document or memory removes its passages. Turn memory off with `ORCHIRAA_MEMORY_ENABLED=false`.
+
 ## See traces
 
 Traces are off unless `ORCHIRAA_OTEL_ENDPOINT` is set. To view them in a local Jaeger, add to `.env`:
@@ -193,6 +204,12 @@ Process environment variables take precedence over root `.env`. Copy the example
 | ORCHIRAA_SIGN_IN_ATTEMPTS | 5 | Wrong tokens per client before a lockout, 1–100 |
 | ORCHIRAA_SIGN_IN_WINDOW_MINUTES | 15 | Period for counting wrong tokens, and the lockout length, 1–1440 |
 | ORCHIRAA_RUNS_MAX_SAVED | 100 | Newest runs kept, 1–1000. Older finished runs are removed |
+| ORCHIRAA_EMBED_MODEL | none | Embedding model on the configured provider, such as nomic-embed-text. Unset turns documents and memory off |
+| ORCHIRAA_KNOWLEDGE_MAX_UPLOAD_BYTES | 2097152 | Largest upload, 1 KiB–8 MiB |
+| ORCHIRAA_KNOWLEDGE_MAX_DOCUMENTS | 200 | Documents and memories kept, 1–2000 |
+| ORCHIRAA_KNOWLEDGE_MAX_CHUNKS | 4000 | Passages kept, 1–20000. The oldest memories make room; uploads are never removed for space |
+| ORCHIRAA_KNOWLEDGE_MIN_SCORE | 0.3 | Lowest cosine similarity a passage needs to be returned, 0–1 |
+| ORCHIRAA_MEMORY_ENABLED | true | Remember completed saved runs |
 
 | Workflow variable | Default | Limits |
 | --- | --- | --- |
@@ -240,6 +257,8 @@ Phase 1.1 passed 47 offline tests, with the live test skipped. Three live HTTP r
 | Ollama | 0.40.22 | Separate local model server |
 | OpenTelemetry API / SDK / OTLP HTTP exporter | 1.46.2 | Traces, exported only when ORCHIRAA_OTEL_ENDPOINT is set |
 | Jaeger (optional container) | 2.23.0 | Local trace viewer, compose profile `telemetry` |
+| pypdf | 7.4.1 | Text from uploaded PDFs |
+| nomic-embed-text (optional Ollama model) | latest | Embeddings for documents and memory |
 
 SQLite comes with Python's standard library. Declared ranges and the test extra live in [pyproject.toml](backend/pyproject.toml). The [Windows Python 3.11 snapshot](backend/requirements-win-py311.lock) pins resolved runtime and test packages. Setuptools builds the editable project. The frontend directory remains reserved.
 

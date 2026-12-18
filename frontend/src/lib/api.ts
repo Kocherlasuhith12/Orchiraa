@@ -1,4 +1,4 @@
-import type { ApiError, SavedRun, StreamEvent } from "./types";
+import type { ApiError, DocumentList, SavedRun, StoredDocument, StreamEvent } from "./types";
 
 // The default uses the page's own host name. The session cookie is SameSite=Strict, so the page and the API
 // must share a host name: a page on localhost cannot use a cookie set by 127.0.0.1.
@@ -59,7 +59,25 @@ export const cancelRun = (id: string) => post<SavedRun>(`/api/v1/runs/${id}/canc
 export const getRun = (id: string) => get<SavedRun>(`/api/v1/runs/${encodeURIComponent(id)}`);
 export const listRuns = async () => (await get<{ runs: SavedRun[] }>("/api/v1/runs")).runs;
 
-const isFinal = (event: StreamEvent) =>
+export const listDocuments = () => get<DocumentList>("/api/v1/documents");
+export const deleteDocument = async (id: string) =>
+  void await request(`/api/v1/documents/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+// Browsers often leave the type of a Markdown file empty, so the extension decides.
+export function mediaType(name: string) {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  return lower.endsWith(".md") || lower.endsWith(".markdown") ? "text/markdown" : "text/plain";
+}
+
+export async function uploadDocument(file: File, title: string): Promise<StoredDocument> {
+  const response = await request(`/api/v1/documents?title=${encodeURIComponent(title)}`, {
+    method: "POST", headers: { "Content-Type": mediaType(file.name) }, body: file,
+  });
+  return response.json();
+}
+
+const isFinal =(event: StreamEvent) =>
   event.type === "run_completed" || event.type === "run_failed" || event.type === "run_cancelled";
 
 /** Yields events from one connection until it closes for any reason. */

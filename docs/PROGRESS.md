@@ -1,6 +1,21 @@
-# Phase 06 · Operational readiness · 0.8.0
+# Phase 07 · Documents and memory · 0.10.0
 
-Pending in Phase 6: provider switching, token accounting and OpenTelemetry.
+## Documents and run memory · 2026-12-18
+
+See decision 028. New: `providers/embeddings.py`, `storage/knowledge.py`, `services/knowledge.py`, `schemas/knowledge.py`, the document routes, the `document_search` and `run_memory_search` tools, and the dashboard's Documents panel. Schema version 3. Dependency: pypdf 7.4.1.
+
+| Check | Result |
+| --- | --- |
+| New backend tests, `test_knowledge.py` | 22 passed: chunking, text and PDF extraction, both embedding adapters and their failures, upload limits, capacity and eviction, migration from version 2, research citing a document, and recall after a restart |
+| Affected backend files (knowledge, runs, research, api, config, stream) | 145 passed. The full suite was not rerun |
+| Dashboard | typecheck and lint clean, 14 browser tests passed, 1 new |
+| Live, qwen3:4b and nomic-embed-text | Upload of one memo, then a saved run. The model chose `document_search`, the report cited the memo's figure, basis `stored_document_assisted_analysis`. 7 model calls, 111 s, 2,482 tokens. The run was remembered, and memory search found it |
+
+Not done: a deploy of 0.10.0, a live check of the OpenAI-compatible embeddings route, and a run with a PDF on the live model.
+
+# Phase 06 · Operational readiness · 0.9.0
+
+Complete. Provider switching, token accounting and OpenTelemetry were committed in `a4593a6` (decisions 025–027). Backend 254 passed and 6 skipped; dashboard 13 browser tests; live runs through Ollama and through its `/v1` adapter passed; Jaeger showed a run's 22 spans with no content. A rollback from 0.9.0 to 0.8.0 failed its checks as designed, and `restore.ps1 -To` brought 0.8.0 back with its runs.
 
 ## Deployment and rollback · 2026-12-18
 

@@ -125,6 +125,24 @@ class InvalidToken(AppError):
     message = "The access token is not correct."
 
 
+class KnowledgeError(AppError):
+    """Document and memory failures. The message stays generic; the code says what went wrong."""
+
+    MESSAGES = {
+        "knowledge_disabled": (503, "Documents are off. Set ORCHIRAA_EMBED_MODEL to turn them on."),
+        "embedding_model_missing": (503, "The configured embedding model is not installed."),
+        "document_unreadable": (422, "The document could not be read as UTF-8 text or a text PDF."),
+        "document_empty": (422, "The document contains no text."),
+        "document_too_long": (422, "The document has more text than one upload allows."),
+        "knowledge_capacity_reached": (409, "The document store is full. Delete documents first."),
+        "document_not_found": (404, "No document has this ID."),
+    }
+
+    def __init__(self, code: str):
+        self.code = code
+        self.status_code, self.message = self.MESSAGES[code]
+
+
 class ProviderFailure(AppError):
     status_code = 502
     code = "provider_failure"

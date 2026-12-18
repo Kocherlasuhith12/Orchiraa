@@ -4,6 +4,7 @@ import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent, t
 import { cancelRun, followRun, getBackend, getRun, listRuns, RunError, signIn, signOut, startRun, type SystemStatus, type ToolInfo } from "@/lib/api";
 import { agentLabel, initialRun, reducer, seconds, tokens } from "@/lib/run";
 import type { ApiError, SavedRun } from "@/lib/types";
+import { Documents } from "./documents";
 import { Flow } from "./flow";
 import { EvidenceList, Failure, Plan, ReportView, SavedRuns, Steps } from "./results";
 
@@ -244,6 +245,10 @@ export function Workbench() {
 
       <Panel title="Saved runs">
         <SavedRuns runs={saved} current={runId} onOpen={(item) => void show(() => getRun(item.run_id))} />
+      </Panel>
+
+      <Panel title="Documents and memory">
+        <Documents version={`${runId}-${run.phase}`} />
       </Panel>
       </>}
     </main>

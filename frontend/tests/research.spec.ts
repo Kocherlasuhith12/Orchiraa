@@ -153,6 +153,23 @@ test("explains an offline backend", async ({ page }) => {
   await expect(alert(page, "backend_unreachable")).toContainText("port 8000");
 });
 
+test("uploads, lists and deletes a document", async ({ page }) => {
+  await page.goto("/");
+  await signIn(page);
+  const list = page.getByRole("list", { name: "Documents" });
+  await page.getByLabel("Document file").setInputFiles({
+    name: "notes.md", mimeType: "", buffer: Buffer.from("# Notes\n\nThe sum of 148 and 257 is 405."),
+  });
+  await expect(page.getByLabel("Document title")).toHaveValue("notes.md");
+  await page.getByLabel("Document title").fill("Field notes");
+  await page.getByRole("button", { name: "Upload" }).click();
+  await expect(list).toContainText("Field notes");
+  await expect(list).toContainText("Text, 1 passage");
+  await page.getByRole("button", { name: "Delete Field notes" }).click();
+  await expect(list).toHaveCount(0);
+  await expect(page.getByText("No documents yet.")).toBeVisible();
+});
+
 test("fits a phone without sideways scrolling", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await run(page, "Add two numbers");

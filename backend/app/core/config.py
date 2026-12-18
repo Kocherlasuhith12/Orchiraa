@@ -64,6 +64,14 @@ class Settings(BaseSettings):
     # OTLP over HTTP, for example http://127.0.0.1:4318. Unset means no telemetry leaves the process.
     otel_endpoint: AnyHttpUrl | None = None
 
+    # An embedding model on the same provider, such as nomic-embed-text. Unset turns documents and run memory off.
+    embed_model: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None = None
+    knowledge_max_upload_bytes: int = Field(default=2097152, ge=1024, le=8388608)
+    knowledge_max_documents: int = Field(default=200, ge=1, le=2000)
+    knowledge_max_chunks: int = Field(default=4000, ge=1, le=20000)
+    knowledge_min_score: float = Field(default=0.3, ge=0, le=1)
+    memory_enabled: bool = True
+
     database_path: Path = Path("data/orchiraa.db")
     model_max_active: int = Field(default=1, ge=1, le=4)
     runs_max_saved: int = Field(default=100, ge=1, le=1000)
@@ -109,7 +117,7 @@ class Settings(BaseSettings):
             raise ValueError("Use a loopback or host.docker.internal URL for the OpenAI-compatible server")
         return value
 
-    @field_validator("otel_endpoint", mode="before")
+    @field_validator("otel_endpoint", "embed_model", mode="before")
     @classmethod
     def empty_means_off(cls, value):
         # Compose passes an unset variable as an empty string.

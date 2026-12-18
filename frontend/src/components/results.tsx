@@ -3,6 +3,7 @@ import type { Evidence, Report, Review, SavedRun, Task } from "@/lib/types";
 
 const SOURCES: Record<string, string> = {
   calculator: "Calculator", datetime: "Clock", wikipedia_search: "Wikipedia", web_search: "Web search",
+  document_search: "Your documents", run_memory_search: "Earlier runs",
 };
 
 // Source addresses come from outside, so only ordinary web links become clickable.

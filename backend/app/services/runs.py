@@ -13,6 +13,7 @@ from app.schemas.api import ErrorDetail
 from app.schemas.research import StreamEvent
 from app.schemas.runs import RunStatus, RunSummary
 from app.schemas.workflow import WorkflowRunRequest
+from app.services.knowledge import KnowledgeBase
 from app.services.research import TERMINAL, report_research, sse
 from app.storage.runs import RunStore
 from app.tools.network import registry
@@ -35,10 +36,11 @@ class LiveRun:
 class RunManager:
     """Runs research in the background. Readers can join, leave and rejoin without affecting a run."""
 
-    def __init__(self, store: RunStore, settings: Settings, slots: ModelSlots):
+    def __init__(self, store: RunStore, settings: Settings, slots: ModelSlots, knowledge: KnowledgeBase | None = None):
         self.store = store
         self.settings = settings
         self.slots = slots
+        self.knowledge = knowledge
         self.live: dict[UUID, LiveRun] = {}
         self.closing = False
         # Runs still marked as running belong to a backend that stopped without finishing them.
@@ -53,8 +55,7 @@ class RunManager:
             self.slots.give_back()
             raise
         live = self.live[run_id] = LiveRun()
-        live.task = asyncio.create_task(report_research(
-            provider, self.settings, registry(self.settings), run_id, body, self._save))
+        live.task = asyncio.create_task(self._execute(run_id, body, provider))
         # A callback also settles a run that was cancelled before its task first ran.
         live.task.add_done_callback(lambda task: self._settle(run_id, task))
         return self.get(run_id)
@@ -99,6 +100,23 @@ class RunManager:
         if tasks:
             await asyncio.wait(tasks)
         self.store.close()
+
+    async def _execute(self, run_id: UUID, body: WorkflowRunRequest, provider: ModelProvider) -> None:
+        results = []
+
+        def publish(event: StreamEvent) -> None:
+            self._save(event)
+            if event.type == "run_completed":
+                results.append(event.result)
+
+        await report_research(provider, self.settings, registry(self.settings, self.knowledge), run_id, body, publish)
+        if results and self.knowledge is not None:
+            # The run is already saved as completed. Memory is best effort and still holds the model slot.
+            try:
+                await self.knowledge.remember(run_id, body.objective, results[0].final_report)
+            except Exception as exc:
+                logger.warning("memory.index_failed", extra={"fields": {
+                    "execution_id": str(run_id), "error_code": getattr(exc, "code", type(exc).__name__)}})
 
     def _save(self, event: StreamEvent) -> None:
         self.store.append(event, STATUS.get(event.type, "running"))

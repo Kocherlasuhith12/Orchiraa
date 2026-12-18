@@ -24,6 +24,14 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 028 · Documents and run memory as read-only research tools
+
+The owner chose uploaded documents, embeddings from the configured provider stored in the existing SQLite file, recall of earlier saved runs as memory, and retrieval as tools rather than text added to every prompt.
+
+Vectors live in schema version 3 of the run database, next to the runs, because the database holds an exclusive lock and one file is one backup. Search is a brute-force dot product over unit vectors in a worker thread. At the default cap of 4,000 passages that needs no vector extension or separate service; a larger store would. Embeddings come from the provider's own server through the same client, so documents stay on the machine. Documents keep the name of the model that embedded them and are only searched with that model, because vectors from different models do not compare.
+
+Retrieval as tools keeps decision 014: the application creates each evidence record, the model can only cite it, and the verifier checks it. A prompt-injection attempt in a document reaches the model as untrusted excerpt text, like a Wikipedia introduction. Memory indexes only the published report of a completed saved run, not its evidence, and it is still model output, so it is cited as such. Uploads are never removed to make space; the oldest memories are. Uploads hold a model slot, because embedding competes with generation for the local model.
+
 ## 027 · OpenTelemetry traces to a local collector
 
 The owner chose traces that are off by default, with an optional Jaeger container. Traces export over OTLP/HTTP only when `ORCHIRAA_OTEL_ENDPOINT` is set, and that endpoint must be loopback, `host.docker.internal` or the compose service `jaeger`, like the model servers. The HTTP exporter avoids a gRPC dependency.

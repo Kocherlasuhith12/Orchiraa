@@ -48,7 +48,21 @@ export type SavedRun = {
   token_usage?: TokenUsage | null;
 };
 
-type Base = { sequence: number; execution_id: string; timestamp: string };
+export type StoredDocument = {
+  document_id: string;
+  kind: "upload" | "run";
+  title: string;
+  media_type: string;
+  run_id: string | null;
+  characters: number;
+  chunk_count: number;
+  searchable: boolean;
+  created_at: string;
+};
+
+export type DocumentList = { enabled: boolean; embed_model: string | null; documents: StoredDocument[] };
+
+type Base ={ sequence: number; execution_id: string; timestamp: string };
 type StepFields = { agent_name: string; task_id?: number; model_calls: number; token_usage?: TokenUsage };
 
 export type StreamEvent = Base &

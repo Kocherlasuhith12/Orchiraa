@@ -19,6 +19,7 @@ from app.core.errors import AppError
 from app.core.telemetry import trace
 from app.core.security import COOKIE, OPEN_PATHS
 from app.schemas.api import ErrorDetail, ErrorResponse
+from app.services.knowledge import UPLOAD_TYPES
 
 logger = logging.getLogger("orchiraa.http")
 
@@ -60,6 +61,8 @@ def register_handlers(app: FastAPI) -> None:
             message = "Supply an objective of 1 to 8000 characters and optionally a positive integer max_tasks."
         elif request.url.path.startswith("/api/v1/runs"):
             message = "Supply a valid run ID and query values within their limits."
+        elif request.url.path.startswith("/api/v1/documents"):
+            message = "Supply a title of 1 to 200 characters, a valid document ID and query values within their limits."
         return error_response(422, "invalid_request", message, request.state.request_id)
 
     @app.exception_handler(HTTPException)
@@ -140,15 +143,22 @@ class RequestBoundary:
                     await reject(401, "authentication_required", "Sign in or send the API token.",
                                  **{"WWW-Authenticate": "Bearer"})
                     return
+            # Document uploads are raw files with their own size limit. Every other body is JSON.
+            upload = scope["method"] == "POST" and scope["path"] == "/api/v1/documents"
+            limit = self.settings.knowledge_max_upload_bytes if upload else self.settings.max_body_bytes
             length = headers.get("content-length")
             if length is not None:
                 if not length.isascii() or not length.isdecimal() or len(length) > 20:
                     await reject(400, "invalid_length", "Invalid Content-Length header.")
                     return
-                if int(length) > self.settings.max_body_bytes:
+                if int(length) > limit:
                     await reject(413, "body_too_large", "Request body exceeds the byte limit.")
                     return
-            if scope["method"] == "POST" and headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            media_type = headers.get("content-type", "").split(";")[0].strip().lower()
+            if upload and media_type not in UPLOAD_TYPES:
+                await reject(415, "unsupported_media_type", "Use text/plain, text/markdown or application/pdf.")
+                return
+            if scope["method"] == "POST" and not upload and media_type != "application/json":
                 await reject(415, "unsupported_media_type", "Use application/json.")
                 return
 
@@ -160,7 +170,7 @@ class RequestBoundary:
                         if chunk["type"] == "http.disconnect":
                             return
                         data = chunk.get("body", b"")
-                        if len(body) + len(data) > self.settings.max_body_bytes:
+                        if len(body) + len(data) > limit:
                             await reject(413, "body_too_large", "Request body exceeds the byte limit.")
                             return
                         body.extend(data)

@@ -11,7 +11,10 @@ from app.core.telemetry import configure_telemetry, flush_telemetry
 from app.core.limits import ModelSlots, RateLimit, SignInGuard
 from app.core.security import Credentials
 from app.providers.factory import build_provider, provider_client
+from app.providers.embeddings import build_embedder
+from app.services.knowledge import KnowledgeBase
 from app.services.runs import RunManager
+from app.storage.knowledge import KnowledgeStore
 from app.storage.runs import RunStore
 
 
@@ -25,8 +28,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         async with provider_client(config) as client:
             app.state.provider = build_provider(client, config)
-            app.state.runs = RunManager(RunStore(config.database_path, config.runs_max_saved), config,
-                                        app.state.model_slots)
+            store = RunStore(config.database_path, config.runs_max_saved)
+            app.state.knowledge = KnowledgeBase(
+                KnowledgeStore(store.db, config.knowledge_max_documents, config.knowledge_max_chunks),
+                build_embedder(client, config), config)
+            app.state.runs = RunManager(store, config, app.state.model_slots, app.state.knowledge)
             try:
                 yield
             finally:
