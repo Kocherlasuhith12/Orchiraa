@@ -12,6 +12,8 @@ The owner wanted answers in the same window, as ChatGPT and Claude show them, an
 | --- | --- |
 | Frontend | typecheck and lint clean, 27 browser tests passed. New: a dashboard question is answered in place, survives a reload and clears with New chat; the sidebar closes, stays closed after a reload and opens again. Screenshots against the mock backend checked the running and finished answer and the closed sidebar |
 
+Pushed in `e80b7bc`; its CI run was not checked. `deploy.ps1 -AllowDirty` deployed it as `e80b7bc1fd6d-dirty-20261219034638`, with only the blank line in `backend/tests/test_live.py` uncommitted. It backed up 8 runs and exited 0. `/health` reported 0.15.0 and the dashboard answered 200. The chat and the sidebar were not tried on the deployed site.
+
 ## Working tool switches and a direct document upload · 2026-12-19
 
 The owner found the tool registry looked read-only, and wanted the dashboard's Documents button to upload instead of opening the Knowledge page.
