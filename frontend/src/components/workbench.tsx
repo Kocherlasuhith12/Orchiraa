@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { cancelRun, followRun, getBackend, getRun, listRuns, RunError, startRun, type SystemStatus, type ToolInfo } from "@/lib/api";
+import { cancelRun, followRun, getBackend, getRun, listRuns, RunError, signIn, signOut, startRun, type SystemStatus, type ToolInfo } from "@/lib/api";
 import { agentLabel, initialRun, reducer, seconds } from "@/lib/run";
 import type { ApiError, SavedRun } from "@/lib/types";
 import { Flow } from "./flow";
@@ -13,10 +13,11 @@ const EXAMPLES = [
   { label: "Two tasks", tasks: 2, text: "Task 1: use the calculator to add 148 and 257. Task 2: search Wikipedia for FastAPI and report one detail from the excerpt." },
 ];
 
-type Backend = { status: SystemStatus; tools: ToolInfo[] } | "checking" | "offline";
+type Backend = { status: SystemStatus; tools: ToolInfo[] } | "checking" | "offline" | "locked";
 
 function backendText(backend: Backend) {
   if (backend === "checking") return "Checking the backend";
+  if (backend === "locked") return "Sign in to continue";
   if (backend === "offline") return "Backend offline. Start it on port 8000, then reload.";
   if (backend.status.provider_status !== "available") return "Backend running, but Ollama is not answering";
   if (backend.status.model_status !== "installed") return `Model ${backend.status.model} is not installed`;
@@ -27,6 +28,40 @@ function backendText(backend: Backend) {
 function errorDetail(error: unknown): ApiError {
   return error instanceof RunError ? error.detail
     : { code: "client_error", message: "The page could not read the backend's answer." };
+}
+
+const needsSignIn = (error: unknown) => error instanceof RunError && error.detail.code === "authentication_required";
+
+function SignIn() {
+  const [token, setToken] = useState("");
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setProblem("");
+    try {
+      await signIn(token.trim());
+      // A fresh load reads the backend and reopens the run in the address.
+      window.location.reload();
+    } catch (error) {
+      setProblem(error instanceof RunError && error.detail.code === "invalid_token"
+        ? "That token is not correct." : errorDetail(error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="flex max-w-[40rem] flex-col gap-3 bg-panel p-5">
+      <label htmlFor="token" className="text-lg font-bold">Access token</label>
+      <p className="text-soft">Use the ORCHIRAA_API_TOKEN value from the backend&apos;s .env file.</p>
+      <input id="token" type="password" autoComplete="current-password" required value={token}
+        onChange={(event) => setToken(event.target.value)} />
+      {problem && <p role="alert">{problem}</p>}
+      <button type="submit" className="primary self-start" disabled={busy || !token.trim()}>Sign in</button>
+    </form>
+  );
 }
 
 // The address holds the open run, so a reload returns to it.
@@ -74,6 +109,7 @@ export function Workbench() {
       }
     } catch (error) {
       if (abort.signal.aborted) return;
+      if (needsSignIn(error)) return setBackend("locked");
       const detail = errorDetail(error);
       if (detail.code === "run_not_found") window.history.replaceState(null, "", window.location.pathname);
       dispatch({ type: "fail", error: detail });
@@ -81,11 +117,11 @@ export function Workbench() {
   }, []);
 
   useEffect(() => {
-    getBackend().then(setBackend, () => setBackend("offline"));
-    const id = runInAddress();
-    // Opening the run is the synchronization with the address that this effect exists for.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (id) void show(() => getRun(id));
+    getBackend().then((found) => {
+      setBackend(found);
+      const id = runInAddress();
+      if (id) void show(() => getRun(id));
+    }, (error) => setBackend(needsSignIn(error) ? "locked" : "offline"));
     return () => controller.current?.abort();
   }, [show]);
 
@@ -132,8 +168,18 @@ export function Workbench() {
     <main className="mx-auto max-w-[1240px] space-y-4 px-4 py-6 sm:px-6">
       <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <h1 className="text-2xl font-bold">Orchiraa</h1>
-        <p className="text-soft" data-testid="backend">{backendText(backend)}</p>
+        <div className="flex flex-wrap items-center gap-x-4">
+          <p className="text-soft" data-testid="backend">{backendText(backend)}</p>
+          {typeof backend === "object" && (
+            <button type="button" className="quiet"
+              onClick={() => signOut().then(() => window.location.reload(), () => setNotice("Sign out failed."))}>
+              Sign out
+            </button>
+          )}
+        </div>
       </header>
+
+      {backend === "locked" ? <SignIn /> : <>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <form onSubmit={start} className="flex flex-col gap-4 bg-panel p-5">
@@ -198,6 +244,7 @@ export function Workbench() {
       <Panel title="Saved runs">
         <SavedRuns runs={saved} current={runId} onOpen={(item) => void show(() => getRun(item.run_id))} />
       </Panel>
+      </>}
     </main>
   );
 }

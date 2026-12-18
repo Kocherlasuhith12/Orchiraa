@@ -22,6 +22,8 @@ const result = {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const FINAL = { run_completed: "completed", run_failed: "failed", run_cancelled: "cancelled" };
 const runs = new Map();
+const TOKEN = "mock-token-for-browser-tests-0123456789";
+let session = "";
 
 function createRun(objective, max_tasks) {
   const run = {
@@ -64,6 +66,10 @@ async function play(run) {
   await step("planner", undefined, () => send(run, "plan", { plan: { objective, tasks: [
     { task_id: 1, title: "Add the numbers", instruction: "Add", completion_criteria: "The sum is reported" },
   ] } }));
+  if (objective.includes("expire")) {
+    session = "";
+    for (const reader of run.readers) reader.destroy();
+  }
   if (objective.includes("drop")) {
     for (const reader of run.readers) reader.destroy();
     await sleep(300);
@@ -88,8 +94,11 @@ async function play(run) {
 }
 
 createServer(async (request, response) => {
-  response.setHeader("Access-Control-Allow-Origin", "*");
+  // Credentialed requests need the exact origin, like the real backend's CORS settings.
+  response.setHeader("Access-Control-Allow-Origin", request.headers.origin ?? "*");
+  response.setHeader("Access-Control-Allow-Credentials", "true");
   response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  response.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE");
   if (request.method === "OPTIONS") return response.end();
 
   const json = (status, body) => {
@@ -98,6 +107,18 @@ createServer(async (request, response) => {
   };
   const refuse = (status, code, message) => json(status, { error: { code, message, request_id: ID } });
   const url = new URL(request.url, "http://mock");
+  let raw = "";
+  for await (const chunk of request) raw += chunk;
+  if (url.pathname === "/api/v1/session") {
+    if (request.method === "DELETE") session = "";
+    else if (JSON.parse(raw).token !== TOKEN) return refuse(401, "invalid_token", "The access token is not correct.");
+    else session = randomUUID();
+    response.writeHead(204, { "Set-Cookie": `session=${session}; HttpOnly; SameSite=Strict; Path=/` });
+    return response.end();
+  }
+  if (!session || !(request.headers.cookie ?? "").includes(`session=${session}`)) {
+    return refuse(401, "authentication_required", "Sign in or send the API token.");
+  }
   if (url.pathname === "/api/v1/system/status") {
     return json(200, { model: "mock:4b", provider_status: "available", model_status: "installed" });
   }
@@ -105,8 +126,6 @@ createServer(async (request, response) => {
     return json(200, { tools: [{ name: "calculator", available: true }, { name: "web_search", available: false }] });
   }
 
-  let raw = "";
-  for await (const chunk of request) raw += chunk;
   const [, , , , id, action] = url.pathname.split("/");
   if (!id && request.method === "GET") return json(200, { runs: [...runs.values()].map((run) => run.summary).reverse() });
   if (!id) {

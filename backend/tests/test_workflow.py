@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 from langgraph.errors import GraphRecursionError
 from app.api.routes import get_workflow_service
 from app.main import create_app
+from conftest import AUTH
 from uuid import UUID, uuid4
 
 import httpx
@@ -253,7 +254,7 @@ async def test_workflow_service_override(clean_environment):
     service = AsyncMock(spec=WorkflowService)
     service.run.side_effect = BudgetExceeded()
     app.dependency_overrides[get_workflow_service] = lambda: service
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=AUTH) as client:
         r = await client.post(PATH, json={"objective": "Study"})
     assert r.json()["error"]["code"] == "workflow_budget_exceeded"
     assert service.run.await_args.args == (WorkflowRunRequest(objective="Study"), UUID(r.headers["X-Request-ID"]))

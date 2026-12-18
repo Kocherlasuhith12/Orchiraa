@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from app.main import create_app
+from conftest import AUTH
 from app.schemas.workflow import WorkflowRunResponse
 from app.schemas.supervised import SupervisedResponse
 
@@ -14,7 +15,7 @@ async def test_live_ollama_run():
     app = create_app()
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test",
+            transport=httpx.ASGITransport(app=app), base_url="http://test", headers=AUTH,
         ) as client:
             status = (await client.get("/api/v1/system/status")).json()
             assert status["model_status"] == "installed", status
@@ -35,7 +36,7 @@ async def test_live_workflow_one_task():
     app = create_app()
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
-                                     base_url="http://test") as client:
+                                     base_url="http://test", headers=AUTH) as client:
             response = await client.post("/api/v1/workflows/run", json={
                 "objective": "Explain the purpose of AI agents in one task.", "max_tasks": 1,
             })
@@ -51,7 +52,7 @@ async def test_live_workflow_one_task():
 async def test_live_supervised_workflow():
     app = create_app()
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=AUTH) as client:
             response = await client.post("/api/v1/workflows/supervised/run", json={
                 "objective": "Explain why structured outputs are useful in AI systems.", "max_tasks": 1,
             })
@@ -68,7 +69,7 @@ async def test_live_supervised_workflow():
 async def test_live_research_calculation():
     app = create_app()
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=AUTH) as client:
             response = await client.post("/api/v1/workflows/research/run", json={
                 "objective": "Use the calculator to multiply 17 by 23. Report the product.", "max_tasks": 1})
     assert response.status_code == 200, response.text
@@ -85,7 +86,7 @@ async def test_live_research_wikipedia(request):
         pytest.skip("Enable external retrieval with --live-wikipedia")
     app = create_app()
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=AUTH) as client:
             response = await client.post("/api/v1/workflows/research/run", json={
                 "objective": "Search Wikipedia for FastAPI with query FastAPI. Summarize one detail present in the retrieved excerpt.",
                 "max_tasks": 1})

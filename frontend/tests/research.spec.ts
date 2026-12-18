@@ -5,8 +5,18 @@ const status = (page: Page) => page.getByTestId("status");
 // Next.js adds its own empty alert for route changes, so match on content.
 const alert = (page: Page, text: string) => page.getByRole("alert").filter({ hasText: text });
 
+const TOKEN = "mock-token-for-browser-tests-0123456789";
+
+async function signIn(page: Page, token = TOKEN) {
+  await page.getByLabel("Access token").fill(token);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
 async function run(page: Page, objective: string) {
   await page.goto("/");
+  if (await page.getByTestId("backend").filter({ hasText: /Sign in|Ready/ }).textContent() === "Sign in to continue") {
+    await signIn(page);
+  }
   await expect(page.getByTestId("backend")).toHaveText("Ready. mock:4b, 1 of 2 tools available");
   await page.getByLabel("Research objective").fill(objective);
   await page.getByRole("button", { name: "Run research" }).click();
@@ -83,13 +93,13 @@ test("opens a saved run while another continues", async ({ page }) => {
   await expect(saved.getByRole("button", { name: /hang in the background.*Cancelled/ })).toBeVisible();
 });
 
-test("cancel stops the run on the backend", async ({ page, request }) => {
+test("cancel stops the run on the backend", async ({ page }) => {
   await run(page, "hang forever");
   await expect(status(page)).toHaveText("Run tools, task 1");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(status(page)).toHaveText("Cancelled");
   const id = new URL(page.url()).searchParams.get("run");
-  expect((await (await request.get(`${MOCK}/api/v1/runs/${id}`)).json()).status).toBe("cancelled");
+  expect((await (await page.request.get(`${MOCK}/api/v1/runs/${id}`)).json()).status).toBe("cancelled");
   await expect(page.getByRole("button", { name: "Run research" })).toBeEnabled();
 });
 
@@ -98,6 +108,27 @@ test("explains a busy backend and a missing run", async ({ page }) => {
   await expect(alert(page, "The run did not start")).toContainText("Open the active run under Saved runs");
   await page.goto("/?run=00000000-0000-4000-8000-000000000000");
   await expect(alert(page, "Saved run not found")).toContainText("run_not_found");
+});
+
+test("asks for the token, rejects a wrong one and signs out", async ({ page }) => {
+  // Each test starts without cookies, so the page asks for the token.
+  await page.goto("/");
+  await expect(page.getByTestId("backend")).toHaveText("Sign in to continue");
+  await expect(page.getByLabel("Research objective")).toHaveCount(0);
+  await signIn(page, "wrong-token");
+  await expect(alert(page, "That token is not correct.")).toBeVisible();
+  await signIn(page);
+  await expect(page.getByTestId("backend")).toHaveText("Ready. mock:4b, 1 of 2 tools available");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByTestId("backend")).toHaveText("Sign in to continue");
+});
+
+test("returns to the open run after a new sign-in", async ({ page }) => {
+  await run(page, "expire the session");
+  await expect(page.getByTestId("backend")).toHaveText("Sign in to continue");
+  await signIn(page);
+  await expect(page.getByLabel("Research objective")).toHaveValue("expire the session");
+  await expect(status(page)).toHaveText("Finished");
 });
 
 test("explains a rejected request", async ({ page }) => {

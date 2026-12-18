@@ -1,13 +1,24 @@
-# HTTP API · 0.6.0
+# HTTP API · 0.7.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless, except saved runs (0.6.0).
+
+## Authentication (0.7.0)
+
+Every route except `GET /health`, `/docs` and `/openapi.json` needs credentials. Send one of:
+
+* `Authorization: Bearer <ORCHIRAA_API_TOKEN>`, for scripts.
+* The `orchiraa_session` cookie from `POST /api/v1/session`, for browsers.
+
+`POST /api/v1/session` takes `{"token": "..."}` as JSON. A correct token returns **204** and sets a session cookie: HttpOnly, SameSite=Strict, Path=/, for `ORCHIRAA_SESSION_HOURS` (default 12), and Secure over HTTPS. A wrong token returns **401** `invalid_token`. `DELETE /api/v1/session` returns **204** and clears the cookie. A session value holds its expiry and an HMAC signature made with the token. It stays valid across backend restarts until it expires. Changing the token ends all sessions.
+
+Missing or wrong credentials return **401** `authentication_required` with `WWW-Authenticate: Bearer`. The backend checks credentials before reading the request body. A Host header whose name is not in `ORCHIRAA_ALLOWED_HOSTS` returns **400** `host_denied`, on every route. Browsers send credentials only from origins listed in `ORCHIRAA_CORS_ORIGINS`.
 
 ## GET /health
 
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.6.0"}
+{"status":"ok","version":"0.7.0"}
 ```
 
 ## GET /api/v1/system/status
@@ -151,6 +162,9 @@ All application errors share an `error` object with three required fields.
 | --- | --- | --- |
 | 400 | invalid_length | Invalid Content-Length reaching the application |
 | 400 | cors_denied | Rejected preflight when an origin allowlist is configured |
+| 400 | host_denied | Host name is not in ORCHIRAA_ALLOWED_HOSTS |
+| 401 | authentication_required | No valid token or session cookie |
+| 401 | invalid_token | Wrong token sent to POST /api/v1/session |
 | 408 | upload_timeout | Upload exceeded the configured deadline |
 | 413 | body_too_large | Declared or received bytes exceed the configured cap |
 | 415 | unsupported_media_type | POST without application/json |

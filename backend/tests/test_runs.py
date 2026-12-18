@@ -14,6 +14,7 @@ from app.core.logging import JsonFormatter
 from app.main import create_app
 from app.providers.ollama import OllamaProvider
 from app.storage.runs import RunStore
+from conftest import AUTH
 from test_research import Script
 from test_stream import parse
 
@@ -56,7 +57,7 @@ async def server(handler, **config):
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://ollama.test") as upstream:
         app.dependency_overrides[get_provider] = lambda: OllamaProvider(upstream, settings)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api.test") as client:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api.test", headers=AUTH) as client:
                 client.manager = app.state.runs
                 yield client
 

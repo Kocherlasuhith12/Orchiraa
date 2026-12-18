@@ -2,7 +2,7 @@
 
 **Multiple Agents. One Intelligence.**
 
-Orchiraa 0.6.0 saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local Ollama inference with read-only tools and returns the captured evidence alongside the report.
+Orchiraa 0.7.0 requires an access token for its API and dashboard. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local Ollama inference with read-only tools and returns the captured evidence alongside the report.
 
 ## Start from the folder open in Antigravity
 
@@ -13,6 +13,9 @@ python --version
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -c backend/requirements-win-py311.lock -e './backend[test]'
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
+if (!(Select-String -Quiet '^ORCHIRAA_API_TOKEN=' .env)) {
+  Add-Content .env "ORCHIRAA_API_TOKEN=$(.\.venv\Scripts\python.exe -c 'import secrets; print(secrets.token_urlsafe(32))')"
+}
 ```
 
 With the prepared workspace, start at the next block. For a fresh Ollama setup, start the Ollama Windows app, then run `ollama pull qwen3:4b` once if the model is missing. If PowerShell cannot find the CLI, use `& "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" list` and substitute `pull qwen3:4b` for `list` when required. The backend talks to the HTTP server, so the CLI's PATH entry is optional.
@@ -26,11 +29,15 @@ Open the interactive API at [localhost on port 8000](http://127.0.0.1:8000/docs)
 
 ```powershell
 $api = 'http://127.0.0.1:8000'
+$token = (Select-String '^ORCHIRAA_API_TOKEN=(.+)$' .env).Matches[0].Groups[1].Value.Trim()
+$PSDefaultParameterValues['Invoke-RestMethod:Headers'] = @{ Authorization = "Bearer $token" }
 Invoke-RestMethod "$api/health"
 Invoke-RestMethod "$api/api/v1/system/status"
 $body = @{ objective = 'Explain multi-agent AI systems in two sentences.' } | ConvertTo-Json
 Invoke-RestMethod "$api/api/v1/agents/run" -Method Post -ContentType 'application/json' -Body $body
 ```
+
+Every route except `/health` and the interactive docs needs the token. The second and third lines above read it from `.env` and add it to every `Invoke-RestMethod` call in that terminal. In the interactive docs, select **Authorize** and paste the token. The backend refuses to start without a token, and it answers only to the host names in `ORCHIRAA_ALLOWED_HOSTS`.
 
 The first model call may spend time loading weights. If status shows `missing`, compare the configured tag with the installed list. If it shows `unavailable`, start Ollama and check its loopback port. A missing model setting fails application startup. Restart the backend after editing configuration.
 
@@ -82,6 +89,8 @@ npm ci
 npm run dev
 ```
 
+The dashboard first asks for the access token, the `ORCHIRAA_API_TOKEN` value in `.env`. It keeps a session cookie for 12 hours, so a reload does not ask again. Use the same host name for the dashboard and the backend, both `127.0.0.1` or both `localhost`, because the cookie belongs to one host name.
+
 Runs continue when you close or reload the page. The address holds the open run, and **Saved runs** lists earlier ones. Cancel stops a run. A backend restart marks its active run as interrupted. See [frontend/README.md](frontend/README.md) for tests.
 
 Saved runs live in `data/orchiraa.db`, which Git ignores. It holds objectives, reports and evidence as plain text. Delete it while the backend is stopped to clear all saved runs. Only one backend can use the file at a time.
@@ -111,6 +120,9 @@ Process environment variables take precedence over root `.env`. Copy the example
 | ORCHIRAA_UPLOAD_TIMEOUT_SECONDS | 10 | Whole body upload deadline, above 0 through 60 |
 | ORCHIRAA_MAX_BODY_BYTES | 32768 | Raw byte cap, configurable from 64 through 1048576 |
 | ORCHIRAA_CORS_ORIGINS | [] | JSON list of exact browser origins, e.g. ["http://localhost:3000"] |
+| ORCHIRAA_API_TOKEN | none, required | Access token of 32–256 printable characters without spaces. Keep it secret |
+| ORCHIRAA_SESSION_HOURS | 12 | Dashboard session length, 1–168 hours |
+| ORCHIRAA_ALLOWED_HOSTS | ["127.0.0.1","localhost","::1"] | Host names the backend answers to. Add a name before serving under it |
 | ORCHIRAA_DATABASE_PATH | data/orchiraa.db | Saved-run database, relative to the working directory |
 | ORCHIRAA_RUNS_MAX_ACTIVE | 1 | Saved runs that may execute at once, 1–4 |
 | ORCHIRAA_RUNS_MAX_SAVED | 100 | Newest runs kept, 1–1000. Older finished runs are removed |

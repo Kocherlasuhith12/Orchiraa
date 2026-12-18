@@ -11,6 +11,6 @@ Setup and start commands are in the [main README](../README.md#open-the-dashboar
 | `npm run lint` | Check code style |
 | `npm test` | Build the dashboard and run browser tests against a mock backend |
 
-Run `npx playwright install chromium` once before the first test run. The tests need ports 3100 and 8010. They do not need Ollama or the backend. The mock backend keeps runs in memory.
+Run `npx playwright install chromium` once before the first test run. The tests need ports 3100 and 8010. They do not need Ollama or the backend. The mock backend keeps runs in memory and accepts a fixed test token.
 
-Set `NEXT_PUBLIC_API_URL` to use a backend other than http://127.0.0.1:8000.
+The dashboard asks for the backend's access token, then keeps a session cookie. By default it calls port 8000 on the host name in the address bar, because the cookie belongs to one host name. Set `NEXT_PUBLIC_API_URL` to use another backend.

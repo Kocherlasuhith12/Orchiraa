@@ -1,24 +1,27 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPBearer
 
-from app.core.errors import ProviderFailure, ProviderTimeout, ProviderUnavailable
+from app.core.errors import InvalidToken, ProviderFailure, ProviderTimeout, ProviderUnavailable
 from app.providers.base import ModelProvider
-from app.schemas.api import ErrorResponse, Health, RunRequest, RunResponse, SystemStatus
+from app.schemas.api import ErrorResponse, Health, RunRequest, RunResponse, SignIn, SystemStatus
 from app.schemas.workflow import WorkflowRunRequest, WorkflowRunResponse
 from app.schemas.supervised import SupervisedResponse
 from app.services.supervised import SupervisedService
 from app.schemas.research import ResearchResponse, StreamEvent, ToolCatalog
 from app.services.research import ResearchWorkflow, stream_research
 from app.tools.network import registry
+from app.core.security import COOKIE
 from app.schemas.runs import RunList, RunSummary
 from app.services.execution import ExecutionService
 from app.services.runs import RunManager
 from app.services.workflow import WorkflowService
 
-router = APIRouter()
+# The request boundary enforces authentication. This dependency only adds the Authorize button to /docs.
+router = APIRouter(dependencies=[Depends(HTTPBearer(auto_error=False, description="The ORCHIRAA_API_TOKEN value"))])
 
 
 async def get_provider(request: Request) -> ModelProvider:
@@ -54,6 +57,27 @@ async def run_supervised(body: WorkflowRunRequest, request: Request,
                          service: Annotated[SupervisedService, Depends(get_supervised_service)]) -> SupervisedResponse:
     """Route analysis and model-based reviews, then report on accepted findings."""
     return await service.run(body, request.state.request_id)
+
+
+@router.post("/api/v1/session", status_code=204, responses={
+    code: {"model": ErrorResponse} for code in (400, 401, 413, 415, 422)
+})
+async def sign_in(body: SignIn, request: Request) -> Response:
+    """Exchange the API token for a session cookie that page scripts cannot read."""
+    credentials = request.app.state.credentials
+    if not credentials.token_ok(body.token):
+        raise InvalidToken()
+    response = Response(status_code=204)
+    response.set_cookie(COOKIE, credentials.issue(), max_age=credentials.session_seconds, path="/",
+                        httponly=True, samesite="strict", secure=request.url.scheme == "https")
+    return response
+
+
+@router.delete("/api/v1/session", status_code=204)
+async def sign_out() -> Response:
+    response = Response(status_code=204)
+    response.delete_cookie(COOKIE, path="/", httponly=True, samesite="strict")
+    return response
 
 
 @router.get("/health")

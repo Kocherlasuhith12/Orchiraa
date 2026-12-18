@@ -1,6 +1,8 @@
 import type { ApiError, SavedRun, StreamEvent } from "./types";
 
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+// The default uses the page's own host name. The session cookie is SameSite=Strict, so the page and the API
+// must share a host name: a page on localhost cannot use a cookie set by 127.0.0.1.
+const base = () => process.env.NEXT_PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:8000`;
 const RETRY_DELAYS = [500, 1000, 2000, 4000];
 
 export class RunError extends Error {
@@ -15,7 +17,7 @@ export type ToolInfo = { name: string; available: boolean };
 async function request(path: string, init?: RequestInit): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(BASE + path, init);
+    response = await fetch(base() + path, { ...init, credentials: "include" });
   } catch (error) {
     if (init?.signal?.aborted) throw error;
     throw new RunError({ code: "backend_unreachable", message: "The Orchiraa backend did not answer." });
@@ -31,12 +33,17 @@ async function get<T>(path: string): Promise<T> {
   return (await request(path)).json();
 }
 
+const postJson = (path: string, body: object) => request(path, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+});
+
 async function post<T>(path: string, body: object): Promise<T> {
-  const response = await request(path, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
-  return response.json();
+  return (await postJson(path, body)).json();
 }
+
+/** Exchanges the API token for a session cookie. Throws RunError with invalid_token for a wrong token. */
+export const signIn = async (token: string) => void await postJson("/api/v1/session", { token });
+export const signOut = async () => void await request("/api/v1/session", { method: "DELETE" });
 
 export async function getBackend() {
   const [status, catalog] = await Promise.all([

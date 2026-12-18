@@ -28,16 +28,26 @@ def anyio_backend():
     return "asyncio"
 
 
+TOKEN = "test-token-" + "x" * 32
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+TEST_SETTINGS = {
+    "ORCHIRAA_DATABASE_PATH": None,
+    "ORCHIRAA_API_TOKEN": TOKEN,
+    "ORCHIRAA_ALLOWED_HOSTS": '["test", "api.test", "127.0.0.1", "localhost"]',
+}
+
+
 @pytest.fixture(autouse=True)
-def private_database(monkeypatch, tmp_path):
-    """Keep every test, including live ones, away from the owner's saved runs."""
-    monkeypatch.setenv("ORCHIRAA_DATABASE_PATH", str(tmp_path / "runs" / "test.db"))
+def test_settings(monkeypatch, tmp_path):
+    """Keep every test, including live ones, away from the owner's saved runs and token."""
+    for key, value in TEST_SETTINGS.items():
+        monkeypatch.setenv(key, value or str(tmp_path / "runs" / "test.db"))
 
 
 @pytest.fixture
-def clean_environment(monkeypatch, private_database):
+def clean_environment(monkeypatch, test_settings):
     for key in list(os.environ):
-        if key.upper().startswith("ORCHIRAA_") and key.upper() != "ORCHIRAA_DATABASE_PATH":
+        if key.upper().startswith("ORCHIRAA_") and key.upper() not in TEST_SETTINGS:
             monkeypatch.delenv(key)
 
 
@@ -57,7 +67,7 @@ def api(clean_environment):
             provider = OllamaProvider(upstream, settings)
             app.dependency_overrides[get_provider] = lambda: provider
             async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app), base_url="http://api.test",
+                transport=httpx.ASGITransport(app=app), base_url="http://api.test", headers=AUTH,
             ) as client:
                 yield client
     return open_api

@@ -25,10 +25,11 @@
   body { background: var(--ground); color: var(--ink); line-height: 1.5; overflow-wrap: anywhere; }
   a { color: var(--signal); text-decoration: underline; text-underline-offset: 2px; }
   :focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
-  textarea, select { border: 1px solid var(--line-strong); background: var(--panel); padding: 10px 12px; min-height: 44px; }
-  textarea { width: 100%; resize: vertical; }
+  textarea, select, input { border: 1px solid var(--line-strong); background: var(--panel); padding: 10px 12px; min-height: 44px; }
+  textarea, input { width: 100%; }
+  textarea { resize: vertical; }
   button { min-height: 44px; padding: 0 18px; font-weight: 600; cursor: pointer; }
-  button:disabled, textarea:disabled, select:disabled { opacity: .6; cursor: default; }
+  button:disabled, textarea:disabled, select:disabled, input:disabled { opacity: .6; cursor: default; }
 }
 
 @layer components {

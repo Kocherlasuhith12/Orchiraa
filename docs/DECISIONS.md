@@ -24,6 +24,14 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 020 · One owner token with a browser session
+
+Saved runs made the API worth protecting. The owner chose a single access token over user accounts. Orchiraa has one operator on one machine, and accounts would add password storage, sign-up and per-user run ownership with no second user to serve.
+
+The token lives in `.env` and the backend refuses to start without one. Scripts send it as a Bearer header. The dashboard exchanges it once for a session cookie that page scripts cannot read, so injected script could not steal the token. The cookie value is an expiry plus an HMAC of that expiry keyed by the token. This needs no session table, survives restarts and ends when the token changes. Sign-out clears the cookie in that browser only; a copied cookie stays valid until it expires.
+
+SameSite=Strict keeps other sites from sending the cookie. Write routes also need JSON, which forces a CORS preflight, and CORS allows only listed origins. A Host header allowlist blocks DNS rebinding, where a hostile site points its own name at 127.0.0.1. The request boundary checks host and credentials before it reads a body, so unauthenticated requests cost little. Comparisons use constant time. Tokens are never logged.
+
 ## 019 · Saved runs in SQLite
 
 Phase 6 starts with saved runs, so a reload or a dropped connection no longer loses work. The owner chose SQLite over PostgreSQL: it ships with Python, needs no server and adds no dependency. PostgreSQL and Docker are not installed on the development machine. One class, `RunStore`, holds all SQL, so PostgreSQL can replace it without touching routes or the workflow.

@@ -8,6 +8,7 @@ from app.api.boundary import ApiCors, RequestBoundary, register_handlers
 from app.api.routes import router
 from app.core.config import Settings
 from app.core.logging import configure_logging
+from app.core.security import Credentials
 from app.providers.ollama import OllamaProvider
 from app.services.runs import RunManager
 from app.storage.runs import RunStore
@@ -15,6 +16,8 @@ from app.storage.runs import RunStore
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     config = settings or Settings()
+    if config.api_token is None:
+        raise RuntimeError("Set ORCHIRAA_API_TOKEN to a random value of at least 32 characters. See the README.")
     configure_logging()
 
     @asynccontextmanager
@@ -32,11 +35,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Orchiraa", version=version("orchiraa"), lifespan=lifespan)
     app.state.settings = config
+    app.state.credentials = Credentials(config.api_token, config.session_hours * 3600)
     register_handlers(app)
     app.include_router(router)
     app.add_middleware(RequestBoundary, settings=config)
     if config.cors_origins:
-        app.add_middleware(ApiCors, allow_origins=config.cors_origins,
-                           allow_methods=["GET", "POST"], allow_headers=["Content-Type"],
+        app.add_middleware(ApiCors, allow_origins=config.cors_origins, allow_credentials=True,
+                           allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type"],
                            expose_headers=["X-Request-ID"])
     return app

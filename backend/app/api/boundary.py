@@ -2,11 +2,13 @@ import asyncio
 import logging
 from http import HTTPStatus
 from time import perf_counter_ns
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.requests import cookie_parser
 from starlette.exceptions import HTTPException
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse, Response
@@ -14,6 +16,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.core.security import COOKIE, OPEN_PATHS
 from app.schemas.api import ErrorDetail, ErrorResponse
 
 logger = logging.getLogger("orchiraa.http")
@@ -46,6 +49,8 @@ def register_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
         message = "Supply a JSON object with one objective of 1 to 8000 characters."
+        if request.url.path == "/api/v1/session":
+            message = "Supply a JSON object with one token."
         if request.url.path in {"/api/v1/workflows/run", "/api/v1/workflows/supervised/run", "/api/v1/workflows/research/run",
                                 "/api/v1/workflows/research/stream", "/api/v1/runs"} and request.method == "POST":
             message = "Supply an objective of 1 to 8000 characters and optionally a positive integer max_tasks."
@@ -90,11 +95,29 @@ class RequestBoundary:
                 MutableHeaders(scope=message)["X-Request-ID"] = str(request_id)
             await send(message)
 
-        async def reject(status_code: int, code: str, detail: str) -> None:
-            await error_response(status_code, code, detail, request_id)(scope, receive, send_with_id)
+        async def reject(status_code: int, code: str, detail: str, **extra: str) -> None:
+            response = error_response(status_code, code, detail, request_id)
+            response.headers.update(extra)
+            await response(scope, receive, send_with_id)
 
         try:
             headers = Headers(scope=scope)
+            # Checking the Host header stops a hostile page from reaching the API through DNS rebinding.
+            try:
+                host = urlsplit("//" + headers.get("host", "")).hostname
+            except ValueError:
+                host = None
+            if host not in self.settings.allowed_hosts:
+                await reject(400, "host_denied", "This host name is not allowed.")
+                return
+            credentials = scope["app"].state.credentials
+            if scope["path"] not in OPEN_PATHS and not (
+                credentials.bearer_ok(headers.get("authorization"))
+                or credentials.session_ok(cookie_parser(headers.get("cookie", "")).get(COOKIE))
+            ):
+                await reject(401, "authentication_required", "Sign in or send the API token.",
+                             **{"WWW-Authenticate": "Bearer"})
+                return
             length = headers.get("content-length")
             if length is not None:
                 if not length.isascii() or not length.isdecimal() or len(length) > 20:

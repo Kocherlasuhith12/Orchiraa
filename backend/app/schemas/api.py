@@ -11,6 +11,11 @@ class RunRequest(BaseModel):
     )]
 
 
+class SignIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    token: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=256)]
+
+
 class RunResponse(BaseModel):
     execution_id: UUID
     status: Literal["completed"] = "completed"

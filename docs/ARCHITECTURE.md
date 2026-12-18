@@ -207,6 +207,10 @@ For N tasks and V total revisions, a successful run uses 2 + 5N + 2V model calls
 
 Research contexts include the serialized prompt and output schema. Reports shorten per-task summaries and excerpts together while retaining the first full key point, cited IDs and review limitations. Required context that exceeds the cap fails before generation. The published response retains full captured excerpts. The research run and stream routes keep all state for the length of the request.
 
+## Authentication · 0.7.0
+
+`api/boundary.py` checks every request before routing: first the Host name against `ORCHIRAA_ALLOWED_HOSTS`, then a Bearer token or session cookie, unless the path is open. `core/security.py` holds the checks and signs session values. The sign-in route in `api/routes.py` sets the cookie. A router-level `HTTPBearer` dependency only adds the Authorize button to `/docs`; it enforces nothing. Tests set a known token and host list through environment variables in `conftest.py`.
+
 ## Saved runs · 0.6.0
 
 ```mermaid

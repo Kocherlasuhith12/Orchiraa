@@ -1,4 +1,33 @@
-# Phase 06 · Operational readiness · 0.6.0
+# Phase 06 · Operational readiness · 0.7.0
+
+## Authentication · 2026-12-18
+
+The owner chose one access token with a browser session. See decision 020. Starting tree: `3d8a28c`.
+
+Delivered:
+
+* Every route except health and the API docs needs the token, as a Bearer header or a session cookie.
+* `POST /api/v1/session` exchanges the token for an HttpOnly, SameSite=Strict cookie. `DELETE` signs out.
+* The backend answers only to allowed host names, which closes the DNS-rebinding gap recorded for 0.6.0.
+* The backend refuses to start without a token of at least 32 characters.
+* The dashboard shows a sign-in form, keeps the session through reloads, returns to the open run after a new sign-in, and has Sign out.
+* A random token was added to the owner's `.env`. It was never displayed.
+
+| Verification command | Observed result |
+| --- | --- |
+| `.\.venv\Scripts\python.exe -m pytest backend/tests -q` | 194 passed, 5 opt-in live skips |
+| `npm run typecheck`, `npm run lint` | No errors |
+| `npm test` | 13 passed |
+| Real backend: request without token, request with Host `evil.example` | 401, 400 |
+| Real dashboard on 127.0.0.1:3000: sign in, reload, start a run, cancel, sign out | Session kept across reload, live events arrived, run cancelled, sign-in form returned |
+| Real dashboard on localhost:3000 | Sign-in and reload worked |
+
+Remaining:
+
+* One shared token, no user accounts. Sign-out does not revoke a copied cookie before it expires.
+* No rate limit on sign-in. A random 43-character token makes guessing impractical, but rate limits are still pending.
+* The saved-run database is still plain text on disk.
+
 
 ## Saved runs · 2026-12-18
 

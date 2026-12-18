@@ -11,4 +11,4 @@
 
 ## Recommended next increment
 
-Phase 6 began in 0.6.0 with saved research runs in SQLite (decision 019). Authentication should come next, because saved runs are readable by anything that can reach the API. Provider switching, token accounting, OpenTelemetry, rate limits, Docker, CI and deployment remain.
+Phase 6 added saved research runs in 0.6.0 (decision 019) and token authentication in 0.7.0 (decision 020). Rate limits fit next, then CI. Provider switching, token accounting, OpenTelemetry, Docker and deployment remain.

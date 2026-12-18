@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 from app.core.config import Settings
 from app.main import create_app
+from conftest import AUTH
 from app.services import execution
 
 pytestmark = pytest.mark.anyio
@@ -28,7 +29,7 @@ async def test_health_without_provider(api):
     async with api() as client:
         response = await client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "version": "0.6.0"}
+    assert response.json() == {"status": "ok", "version": "0.7.0"}
 
 
 async def test_run_uses_provider_result_and_measured_time(api, monkeypatch):
@@ -182,7 +183,7 @@ async def test_nonstandard_http_exception_preserves_contract(clean_environment):
     async def custom_status():
         raise HTTPException(499, detail="private diagnostic")
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=AUTH) as client:
         result = await client.get("/test-status")
     assert_error(result, 499, "http_error")
     assert result.json()["error"]["message"] == "HTTP request failed."

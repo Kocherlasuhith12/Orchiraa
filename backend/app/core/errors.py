@@ -110,6 +110,12 @@ class RunInterrupted(AppError):
     message = "The backend stopped before this run finished."
 
 
+class InvalidToken(AppError):
+    status_code = 401
+    code = "invalid_token"
+    message = "The access token is not correct."
+
+
 class ProviderFailure(AppError):
     status_code = 502
     code = "provider_failure"

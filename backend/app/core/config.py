@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     search_provider: Literal["disabled", "brave"] = "disabled"
     brave_api_key: SecretStr | None = None
 
+    api_token: SecretStr | None = None
+    session_hours: int = Field(default=12, ge=1, le=168)
+    allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost", "::1"])
+
     database_path: Path = Path("data/orchiraa.db")
     runs_max_active: int = Field(default=1, ge=1, le=4)
     runs_max_saved: int = Field(default=100, ge=1, le=1000)
@@ -57,6 +61,23 @@ class Settings(BaseSettings):
                 or min(self.research_max_tool_calls, self.research_max_evidence_records) < n):
             raise ValueError("Research limits must cover mandatory work and permitted revisions")
         return self
+
+    @field_validator("api_token")
+    @classmethod
+    def strong_token(cls, value: SecretStr | None) -> SecretStr | None:
+        token = value.get_secret_value() if value else ""
+        if value is not None and not (32 <= len(token) <= 256 and token.isascii() and token.isprintable()
+                                      and " " not in token):
+            raise ValueError("Use an API token of 32 to 256 printable ASCII characters without spaces")
+        return value
+
+    @field_validator("allowed_hosts")
+    @classmethod
+    def host_names(cls, values: list[str]) -> list[str]:
+        names = [value.strip().lower().strip("[]") for value in values]
+        if not names or any(not name or "*" in name or "/" in name for name in names):
+            raise ValueError("List exact host names without ports or wildcards")
+        return names
 
     @field_validator("ollama_url")
     @classmethod

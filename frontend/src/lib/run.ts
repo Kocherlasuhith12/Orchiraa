@@ -86,6 +86,7 @@ export function reducer(previous: Run, action: Action): Run {
 const ADVICE: Record<string, string> = {
   backend_unreachable: "Start the backend on port 8000. Check that this page's address is in ORCHIRAA_CORS_ORIGINS.",
   connection_lost: "The run continues if the backend is still on. Reload this page to rejoin it.",
+  authentication_required: "Sign in again.",
   run_limit_reached: "Open the active run under Saved runs, then wait for it or cancel it.",
   run_interrupted: "Run it again to start over.",
   run_not_found: "Older runs are removed when the list is full. Choose another saved run.",
