@@ -74,13 +74,13 @@ function Navigation({ pending, onNavigate }: { pending: number; onNavigate: () =
     <nav aria-label="Main" className="space-y-5">
       {NAV.map(({ group, items }) => (
         <div key={group}>
-          <p className="mb-1 px-3 text-xs font-semibold tracking-wider text-soft uppercase">{group}</p>
+          <p className="mb-1 px-3 text-xs font-semibold text-soft">{group}</p>
           <ul className="space-y-0.5">
             {items.map((item) => (
               <li key={item.href}>
                 <Link href={item.href} className="nav-link" onClick={onNavigate}
                   aria-current={path === item.href ? "page" : undefined}>
-                  <Icon name={item.icon} />
+                  <Icon name={item.icon} size={18} />
                   <span className="flex-1">{item.label}</span>
                   {item.href === "/approvals" && pending > 0 && (
                     <span className="chip" data-tone="alarm" data-testid="pending-count">{pending}</span>
@@ -129,43 +129,53 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <SessionContext.Provider value={session}>
-      <div className="min-h-screen lg:grid lg:grid-cols-[256px_minmax(0,1fr)]">
-        <aside className={`no-print border-line bg-panel lg:sticky lg:top-0 lg:block lg:h-screen lg:overflow-y-auto lg:border-r ${
+      <div className="min-h-screen lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
+        <aside className={`no-print border-line bg-sidebar lg:sticky lg:top-0 lg:block lg:h-screen lg:overflow-y-auto lg:border-r ${
           open ? "block border-b" : "hidden"}`}>
-          <div className="flex flex-col gap-6 p-4">
-            <Link href="/" className="hidden items-center gap-2 text-ink no-underline lg:flex">
-              <Logo />
-              <span className="text-xl font-bold">Orchiraa</span>
+          <div className="flex min-h-full flex-col gap-5 p-4">
+            <Link href="/" className="hidden items-center gap-2.5 px-1.5 text-ink no-underline lg:flex">
+              <Logo size={28} />
+              <span className="text-lg font-bold tracking-tight">Orchiraa</span>
+            </Link>
+            <Link href="/playground" className="button-link primary justify-center" onClick={() => setOpen(false)}>
+              <Icon name="plus" size={16} /> New research
             </Link>
             <Navigation pending={pending} onNavigate={() => setOpen(false)} />
+            {me && (
+              <div className="mt-auto flex flex-wrap items-center gap-3 rounded-2xl border border-line p-3">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent-wash text-sm font-bold uppercase" aria-hidden="true">
+                  {(me.username ?? "T")[0]}
+                </span>
+                <p className="min-w-0 flex-1 text-sm break-all" data-testid="account">
+                  {me.username ?? "Access token"}, {me.role}
+                </p>
+                <button type="button" className="quiet min-h-9! w-full text-sm"
+                  onClick={() => signOut().then(() => router.replace("/sign-in"), () => setNotice("Sign out failed."))}>
+                  Sign out
+                </button>
+              </div>
+            )}
           </div>
         </aside>
-        <div className="min-w-0">
-          <header className="no-print sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel/95 px-4 py-3 backdrop-blur sm:px-6">
+        <div className="glow min-w-0">
+          <header className="no-print sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 bg-ground/80 px-4 py-3 backdrop-blur sm:px-8">
             <button type="button" className="quiet lg:hidden" aria-expanded={open} aria-label="Menu"
               onClick={() => setOpen(!open)}>
               <Icon name="menu" />
             </button>
             <Link href="/" className="flex items-center gap-2 text-ink no-underline lg:hidden">
-              <Logo size={28} />
+              <Logo size={26} />
               <span className="font-bold">Orchiraa</span>
             </Link>
-            <p className="order-last flex w-full min-w-0 items-center gap-2 text-sm text-soft sm:order-none sm:w-auto sm:flex-1">
-              <span className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${
-                signedIn && backend.status.provider_status === "available" ? "bg-accent"
+            <p className="flex min-w-0 items-center gap-2 rounded-full border border-line bg-panel px-3 py-1.5 text-sm text-soft">
+              <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+                signedIn && backend.status.provider_status === "available" ? "bg-ok"
                   : backend === "checking" ? "bg-line-strong" : "bg-alarm"}`} />
-              <span data-testid="backend">{backendText(backend)}</span>
+              <span data-testid="backend" className="truncate">{backendText(backend)}</span>
             </p>
-            {me && <>
-              <p className="ml-auto text-sm sm:ml-0" data-testid="account">{me.username ?? "Access token"}, {me.role}</p>
-              <button type="button" className="quiet"
-                onClick={() => signOut().then(() => router.replace("/sign-in"), () => setNotice("Sign out failed."))}>
-                Sign out
-              </button>
-            </>}
           </header>
           {notice && <p role="alert" className="px-6 pt-4">{notice}</p>}
-          <main className="mx-auto max-w-[1280px] space-y-6 px-4 py-6 sm:px-6">{children}</main>
+          <main className="mx-auto max-w-[1200px] space-y-6 px-4 py-6 sm:px-8">{children}</main>
         </div>
       </div>
     </SessionContext.Provider>
@@ -176,7 +186,7 @@ export function PageHeader({ title, description, children }: { title: string; de
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-2xl font-bold sm:text-3xl">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
         {description && <p className="mt-1 max-w-[70ch] text-soft">{description}</p>}
       </div>
       {children && <div className="no-print flex flex-wrap items-center gap-2">{children}</div>}
@@ -191,7 +201,7 @@ export function Panel({ title, children, actions, className = "" }: {
     <section className={`card p-5 ${className}`} aria-label={title}>
       {(title || actions) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          {title && <h2 className="text-lg font-bold">{title}</h2>}
+          {title && <h2 className="text-base font-semibold">{title}</h2>}
           {actions}
         </div>
       )}
@@ -200,17 +210,14 @@ export function Panel({ title, children, actions, className = "" }: {
   );
 }
 
-export function Stat({ label, value, icon, tone }: { label: string; value: ReactNode; icon: IconName; tone?: "accent" | "alarm" }) {
+export function Stat({ label, value, icon, tone, note }: {
+  label: string; value: ReactNode; icon: IconName; tone?: "accent" | "alarm"; note?: string;
+}) {
   return (
-    <div className="card flex items-center gap-4 p-4">
-      <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg ${
-        tone === "alarm" ? "bg-alarm-wash text-alarm" : "bg-accent-wash text-accent"}`}>
-        <Icon name={icon} size={22} />
-      </span>
-      <div className="min-w-0">
-        <p className="stat-value">{value}</p>
-        <p className="text-sm text-soft">{label}</p>
-      </div>
+    <div className="card flex flex-col gap-1.5 px-5 py-4">
+      <p className="flex items-center gap-2 text-sm text-soft"><Icon name={icon} size={16} />{label}</p>
+      <p className={`stat-value ${tone === "alarm" ? "text-alarm" : ""}`}>{value}</p>
+      {note && <p className="text-xs text-soft">{note}</p>}
     </div>
   );
 }

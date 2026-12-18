@@ -26,20 +26,23 @@ export function RunList({ runs, page = "/monitor", current, label = "Runs" }: {
 }) {
   if (runs.length === 0) return <p className="text-soft">Runs appear here and stay after a reload.</p>;
   return (
-    <ul className="divide-y divide-line" aria-label={label}>
-      {runs.map((run) => (
-        <li key={run.run_id}>
-          <Link href={`${page}?run=${run.run_id}`} aria-current={run.run_id === current ? "true" : undefined}
-            className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5 text-ink no-underline hover:text-accent aria-[current=true]:font-bold">
-            <span className="min-w-0 flex-1 truncate">{run.objective}</span>
-            <span className="flex shrink-0 flex-wrap items-center gap-2 text-sm text-soft">
+    <ul className="-mx-2" aria-label={label}>
+      {runs.map((run) => {
+        const meta = [when(run.created_at), duration(run), run.template_name, tokens(run.token_usage)].filter(Boolean).join(" · ");
+        return (
+          <li key={run.run_id}>
+            <Link href={`${page}?run=${run.run_id}`} aria-current={run.run_id === current ? "true" : undefined}
+              className="flex items-center gap-3 rounded-xl px-2 py-2.5 text-ink no-underline hover:bg-raised aria-[current=true]:bg-accent-wash">
+              <span className="dot" data-status={run.status} aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{run.objective}</span>
+                <span className="block truncate text-xs text-soft">{meta}</span>
+              </span>
               <StatusChip status={run.status} />
-              {when(run.created_at)}
-              {tokens(run.token_usage) && <span>{tokens(run.token_usage)}</span>}
-            </span>
-          </Link>
-        </li>
-      ))}
+            </Link>
+          </li>
+        );
+      })}
     </ul>
   );
 }

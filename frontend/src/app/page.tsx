@@ -29,7 +29,7 @@ const AUDIENCE: [string, string][] = [
 
 export default function Landing() {
   return (
-    <div className="min-h-screen">
+    <div className="glow min-h-screen">
       <header className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
         <Link href="/" className="flex items-center gap-2 text-ink no-underline">
           <Logo size={36} />
@@ -59,14 +59,13 @@ export default function Landing() {
               <Link href="/sign-in" className="button-link quiet text-ink">Sign in or create an account</Link>
             </div>
           </div>
-          <div className="card relative overflow-hidden p-6" aria-hidden="true">
-            <div className="absolute -top-20 -right-20 h-64 w-64 rounded-full bg-accent opacity-20 blur-3xl" />
-            <div className="absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-alarm opacity-20 blur-3xl" />
+          <div className="composer relative overflow-hidden p-6" aria-hidden="true">
             <ol className="relative space-y-3">
               {AGENTS.map(([name], index) => (
-                <li key={name} className="flex items-center gap-3 rounded-lg border border-line bg-raised px-4 py-3">
+                <li key={name} className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${
+                  index === 4 ? "border-soft bg-accent-wash" : "border-line bg-raised"}`}>
                   <span className={`grid h-8 w-8 place-items-center rounded-full text-sm font-bold ${
-                    index < 4 ? "bg-ink text-panel" : index === 4 ? "bg-accent text-on-accent" : "border border-line-strong"}`}>
+                    index < 4 ? "bg-accent-wash text-ink" : index === 4 ? "bg-accent text-on-accent" : "border border-line-strong"}`}>
                     {index < 4 ? <Icon name="check" size={16} /> : index + 1}
                   </span>
                   <span className="font-semibold">{name}</span>
@@ -82,8 +81,8 @@ export default function Landing() {
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map(([icon, title, text]) => (
               <li key={title} className="card space-y-2 p-5">
-                <span className="grid h-11 w-11 place-items-center rounded-lg bg-accent-wash text-accent"><Icon name={icon} size={22} /></span>
-                <h3 className="text-lg font-bold">{title}</h3>
+                <span className="grid h-11 w-11 place-items-center rounded-xl border border-line bg-raised"><Icon name={icon} size={22} /></span>
+                <h3 className="text-lg font-semibold">{title}</h3>
                 <p className="text-soft">{text}</p>
               </li>
             ))}
@@ -95,7 +94,7 @@ export default function Landing() {
           <ol className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {JOURNEY.map((step, index) => (
               <li key={step} className="card p-4">
-                <span className="text-3xl font-bold text-accent">{index + 1}</span>
+                <span className="font-mono text-3xl text-soft">{String(index + 1).padStart(2, "0")}</span>
                 <p className="mt-1 font-semibold">{step}</p>
               </li>
             ))}

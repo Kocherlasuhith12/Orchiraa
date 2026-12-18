@@ -20,7 +20,7 @@ Runs research workflows and shows each agent step, the evidence and the cited re
 | Analytics | `/analytics` | Totals and charts from the saved runs |
 | Settings | `/settings` | Model status, account, password, and for admins accounts and the audit log |
 
-Pages without `?run=` show the newest run. The palette is black, white, orange and red, dark by default and light when the system asks for it.
+Pages without `?run=` show the newest run. The palette is black, white and grays, dark by default and light when the system asks for it. Red marks only failures and green only a healthy backend. Text is Inter, numbers JetBrains Mono. The design reference is the Figma file "Orchiraa dashboard redesign" in the owner's drafts.
 
 Setup and start commands are in the [main README](../README.md#open-the-dashboard).
 

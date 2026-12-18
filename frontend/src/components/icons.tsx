@@ -24,6 +24,9 @@ const PATHS: Record<string, ReactNode> = {
   arrow: <path d="M5 12h14m0 0-5-5m5 5-5 5" />,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" /></>,
+  plus: <path d="M12 5v14M5 12h14" />,
+  send: <path d="M12 19V5m0 0-6.5 6.5M12 5l6.5 6.5" />,
+  attach: <path d="m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />,
   lock: <><rect x="4.5" y="10.5" width="15" height="10.5" rx="2" /><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5" /></>,
 };
 
@@ -42,18 +45,12 @@ export function Icon({ name, size = 20, ...props }: { name: IconName; size?: num
 export function Logo({ size = 32 }: { size?: number }) {
   return (
     <svg viewBox="0 0 40 40" width={size} height={size} aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id="orchiraa-mark" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#fb923c" />
-          <stop offset="1" stopColor="#dc2626" />
-        </linearGradient>
-      </defs>
-      <path d="M20 20 9 10M20 20l11-10M20 20v14" stroke="url(#orchiraa-mark)" strokeWidth="3" strokeLinecap="round" />
-      <circle cx="9" cy="10" r="5" fill="url(#orchiraa-mark)" />
-      <circle cx="31" cy="10" r="5" fill="url(#orchiraa-mark)" />
-      <circle cx="20" cy="34" r="5" fill="url(#orchiraa-mark)" />
+      <path d="M20 20 9 10M20 20l11-10M20 20v14" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="9" cy="10" r="5" fill="currentColor" />
+      <circle cx="31" cy="10" r="5" fill="currentColor" />
+      <circle cx="20" cy="34" r="5" fill="currentColor" />
       <circle cx="20" cy="20" r="6.5" fill="currentColor" />
-      <circle cx="20" cy="20" r="3" fill="#f97316" />
+      <circle cx="20" cy="20" r="3" fill="var(--ground)" />
     </svg>
   );
 }

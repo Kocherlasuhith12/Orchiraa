@@ -16,6 +16,20 @@ Scope chosen by the owner: faster research runs. Profiling on this CPU-only mach
 
 Pushed in `37ad868`. CI run [50366558326](https://github.com/Kocherlasuhith12/Orchiraa/actions/runs/50366558326) passed all five jobs, including the Windows backend. `deploy.ps1 -AllowDirty` then deployed it as `37ad86818508-dirty-20261219003421`. The only uncommitted change was a blank line in `backend/tests/test_live.py`, which is not in the images. It backed up 7 runs and exited 0. `/health` reported 0.14.0 and the dashboard answered 200. No live research run was made on the deployed backend.
 
+## Black and gray redesign of the dashboard · 2026-12-19
+
+The owner found the dashboard too plain and asked for a black, ChatGPT-like look without orange and red. The design was mocked up, imported into a Figma file in the owner's drafts, and then built. The frontend is Antigravity's area; the owner asked Claude to build it, so this entry is the handoff.
+
+- Palette: black, white and grays in dark and light mode. Red marks only failures, green only a healthy backend. White primary buttons, a soft light behind the top of each page, Inter for text and JetBrains Mono for figures. The logo is monochrome.
+- Shell: a "New research" button at the top of the sidebar, the account and Sign out at its bottom, and the backend status as a pill in the header.
+- Dashboard: a large ask box that sends on Enter, with a template choice, a link to documents and suggestions under it; four totals; recent runs; the agent team from `/api/v1/agents`; items waiting for approval. Loading shows placeholders instead of text.
+- Run lists everywhere show a status dot, then time, duration, template and tokens on a second line. The working stage on the live map pulses.
+
+| Check | Result |
+| --- | --- |
+| Dashboard | typecheck and lint clean, 22 browser tests passed. A long run title first widened the phone layout to 494 px; the dashboard grid now lets its columns shrink |
+| Screens | dashboard, playground, analytics, history, landing and live monitor checked in screenshots in dark and light mode against the mock backend |
+
 # Phase 09 · Product dashboard and workflow studio · 0.14.0
 
 ## Fewer model calls for simple questions · 2026-12-18

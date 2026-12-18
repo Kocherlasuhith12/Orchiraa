@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { Inter_Tight } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
-const font = Inter_Tight({ subsets: ["latin"], variable: "--font-inter-tight" });
+const font = Inter({ subsets: ["latin"], variable: "--font-inter" });
+const mono = JetBrains_Mono({ subsets: ["latin"], weight: ["500"], variable: "--font-mono-face" });
 
 export const metadata: Metadata = {
   title: "Orchiraa · Multiple agents. One intelligence.",
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={font.variable}>
+    <html lang="en" className={`${font.variable} ${mono.variable}`}>
       <body>{children}</body>
     </html>
   );
