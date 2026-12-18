@@ -27,7 +27,9 @@ The drill found five bugs, all fixed and rerun:
 * A trap in the shared file did not cover the calling script, so errors exited 1, the code for "rolled back". Each script now has its own trap and exits 2.
 * Image cleanup kept failed builds and removed good ones. It now keeps only successful deploys.
 
-Not tested: a rollback across a schema change, because no release has changed the schema yet. A deploy of a clean commit follows the commit.
+The scripts were pushed in `8b3cf34`. CI run [50269047612](https://github.com/Kocherlasuhith12/Orchiraa/actions/runs/50269047612) passed all four jobs. `deploy.ps1` then deployed the clean commit without `-AllowDirty`: it backed up 5 runs, both containers ran `8b3cf3427437` healthy, the image label matched, and it exited 0 in 19 s. The previous version recorded for rollback is the last drill build, `76509a26e57d-dirty-20261218150735`.
+
+Not tested: a rollback across a schema change, because no release has changed the schema yet.
 
 ## Containers · 2026-12-18
 
