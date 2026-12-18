@@ -1,4 +1,5 @@
 // Stands in for the backend. The objective text picks the scenario, so each test controls its own run.
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
 const ID = "11111111-2222-4333-8444-555555555555";
@@ -19,7 +20,72 @@ const result = {
 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-let disconnects = 0;
+const FINAL = { run_completed: "completed", run_failed: "failed", run_cancelled: "cancelled" };
+const runs = new Map();
+
+function createRun(objective, max_tasks) {
+  const run = {
+    summary: { run_id: randomUUID(), objective, max_tasks, status: "running",
+      created_at: new Date().toISOString(), finished_at: null },
+    events: [], readers: new Set(), connections: 0,
+  };
+  runs.set(run.summary.run_id, run);
+  return run;
+}
+
+const write = (response, event) =>
+  response.write(`id: ${event.sequence}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+
+function send(run, type, fields = {}) {
+  if (run.summary.status !== "running") return;
+  const event = { type, sequence: run.events.length + 1, execution_id: run.summary.run_id,
+    timestamp: new Date().toISOString(), ...fields };
+  run.events.push(event);
+  if (FINAL[type]) run.summary.status = FINAL[type];
+  for (const reader of run.readers) {
+    write(reader, event);
+    if (FINAL[type]) reader.end();
+  }
+}
+
+// The run does not depend on any reader, like the real backend.
+async function play(run) {
+  const { objective, run_id } = run.summary;
+  let calls = 0;
+  const step = async (agent_name, task_id, report = () => {}) => {
+    send(run, "step_started", { agent_name, task_id, model_calls: calls });
+    await sleep(150);
+    report();
+    calls += 1;
+    send(run, "step_completed", { agent_name, task_id, duration_ms: 1500, model_calls: calls });
+  };
+
+  send(run, "run_started");
+  await step("planner", undefined, () => send(run, "plan", { plan: { objective, tasks: [
+    { task_id: 1, title: "Add the numbers", instruction: "Add", completion_criteria: "The sum is reported" },
+  ] } }));
+  if (objective.includes("drop")) {
+    for (const reader of run.readers) reader.destroy();
+    await sleep(300);
+  }
+  for (const reader of run.readers) reader.write(": keep-alive\n\n");
+  await step("supervisor", 1);
+  await step("research_select", 1);
+  if (objective.includes("hang")) return send(run, "step_started", { agent_name: "executor", task_id: 1, model_calls: calls });
+  await step("executor", 1, () => send(run, "evidence", { task_id: 1, evidence: [evidence] }));
+  await step("research_summarize", 1);
+  await step("analyst", 1);
+  await step("verification", 1, () => send(run, "review", { task_id: 1, review: review("revision_required", ["State the sum."]) }));
+  if (objective.includes("fail")) {
+    send(run, "step_started", { agent_name: "analyst", task_id: 1, model_calls: calls });
+    return send(run, "run_failed", { error: { code: "workflow_revision_exhausted", message: "A task still requires revision.", request_id: run_id } });
+  }
+  await step("analyst", 1);
+  await step("verification", 1, () => send(run, "review", { task_id: 1, review: review("accepted", []) }));
+  await step("report");
+  await step("finalizer");
+  send(run, "run_completed", { result });
+}
 
 createServer(async (request, response) => {
   response.setHeader("Access-Control-Allow-Origin", "*");
@@ -30,60 +96,42 @@ createServer(async (request, response) => {
     response.writeHead(status, { "Content-Type": "application/json" });
     response.end(JSON.stringify(body));
   };
-  if (request.url === "/api/v1/system/status") {
+  const refuse = (status, code, message) => json(status, { error: { code, message, request_id: ID } });
+  const url = new URL(request.url, "http://mock");
+  if (url.pathname === "/api/v1/system/status") {
     return json(200, { model: "mock:4b", provider_status: "available", model_status: "installed" });
   }
-  if (request.url === "/api/v1/tools") {
+  if (url.pathname === "/api/v1/tools") {
     return json(200, { tools: [{ name: "calculator", available: true }, { name: "web_search", available: false }] });
   }
-  if (request.url === "/disconnects") return json(200, { disconnects });
 
   let raw = "";
   for await (const chunk of request) raw += chunk;
-  const { objective } = JSON.parse(raw);
-  if (objective.includes("reject")) {
-    return json(422, { error: { code: "invalid_request", message: "Supply an objective.", request_id: ID } });
+  const [, , , , id, action] = url.pathname.split("/");
+  if (!id && request.method === "GET") return json(200, { runs: [...runs.values()].map((run) => run.summary).reverse() });
+  if (!id) {
+    const { objective, max_tasks } = JSON.parse(raw);
+    if (objective.includes("reject")) return refuse(422, "invalid_request", "Supply an objective.");
+    if (objective.includes("busy")) return refuse(409, "run_limit_reached", "Another run is still active.");
+    const run = createRun(objective, max_tasks);
+    void play(run);
+    return json(202, run.summary);
   }
 
-  let sequence = 0;
-  let calls = 0;
-  const send = (type, fields = {}) => {
-    sequence += 1;
-    const data = { type, sequence, execution_id: ID, timestamp: "2026-12-18T00:00:00Z", ...fields };
-    response.write(`id: ${sequence}\nevent: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
-  };
-  const step = async (agent_name, task_id, report = () => {}) => {
-    send("step_started", { agent_name, task_id, model_calls: calls });
-    await sleep(150);
-    report();
-    calls += 1;
-    send("step_completed", { agent_name, task_id, duration_ms: 1500, model_calls: calls });
-  };
+  const run = runs.get(id);
+  if (!run) return refuse(404, "run_not_found", "No saved run has this ID.");
+  if (action === "cancel") {
+    send(run, "run_cancelled");
+    return json(200, run.summary);
+  }
+  if (action !== "events") return json(200, run.summary);
 
+  run.connections += 1;
+  if (run.summary.objective.includes("unreachable") && run.connections > 1) return response.destroy();
   response.writeHead(200, { "Content-Type": "text/event-stream" });
-  response.on("close", () => { if (!response.writableFinished) disconnects += 1; });
-  send("run_started");
-  await step("planner", undefined, () => send("plan", { plan: { objective, tasks: [
-    { task_id: 1, title: "Add the numbers", instruction: "Add", completion_criteria: "The sum is reported" },
-  ] } }));
-  if (objective.includes("drop")) return response.destroy();
-  response.write(": keep-alive\n\n");
-  await step("supervisor", 1);
-  await step("research_select", 1);
-  if (objective.includes("hang")) return send("step_started", { agent_name: "executor", task_id: 1, model_calls: calls });
-  await step("executor", 1, () => send("evidence", { task_id: 1, evidence: [evidence] }));
-  await step("research_summarize", 1);
-  await step("analyst", 1);
-  await step("verification", 1, () => send("review", { task_id: 1, review: review("revision_required", ["State the sum."]) }));
-  if (objective.includes("fail")) {
-    send("step_started", { agent_name: "analyst", task_id: 1, model_calls: calls });
-    send("run_failed", { error: { code: "workflow_revision_exhausted", message: "A task still requires revision.", request_id: ID } });
-    return response.end();
-  }
-  await step("analyst", 1);
-  await step("verification", 1, () => send("review", { task_id: 1, review: review("accepted", []) }));
-  await step("report");
-  await step("finalizer");
-  send("run_completed", { result });
-  response.end();
+  for (const event of run.events.slice(Number(url.searchParams.get("after")))) write(response, event);
+  if (run.summary.status !== "running") return response.end();
+  run.readers.add(response);
+  response.on("close", () => run.readers.delete(response));
+  if (run.summary.objective.includes("unreachable")) setTimeout(() => response.destroy(), 100);
 }).listen(8010, "127.0.0.1");

@@ -35,6 +35,11 @@
   .primary { background: var(--signal); color: var(--on-signal); }
   .quiet { border: 1px solid var(--line-strong); padding: 0 14px; font-weight: 500; }
 
+  .saved { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 16px; width: 100%; padding: 8px 0; font-weight: 500; text-align: left; }
+  .saved > span { max-width: 100%; }
+  .saved:hover, .saved[aria-current="true"] { color: var(--signal); }
+  .saved[aria-current="true"] { font-weight: 700; }
+
   .step { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; }
   .step[data-state="active"] { font-weight: 700; color: var(--signal); }
   .step[data-state="failed"] { font-weight: 700; }

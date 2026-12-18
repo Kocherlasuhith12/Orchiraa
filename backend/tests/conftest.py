@@ -28,10 +28,16 @@ def anyio_backend():
     return "asyncio"
 
 
+@pytest.fixture(autouse=True)
+def private_database(monkeypatch, tmp_path):
+    """Keep every test, including live ones, away from the owner's saved runs."""
+    monkeypatch.setenv("ORCHIRAA_DATABASE_PATH", str(tmp_path / "runs" / "test.db"))
+
+
 @pytest.fixture
-def clean_environment(monkeypatch):
+def clean_environment(monkeypatch, private_database):
     for key in list(os.environ):
-        if key.upper().startswith("ORCHIRAA_"):
+        if key.upper().startswith("ORCHIRAA_") and key.upper() != "ORCHIRAA_DATABASE_PATH":
             monkeypatch.delenv(key)
 
 

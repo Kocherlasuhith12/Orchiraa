@@ -17,7 +17,10 @@ export const agentLabel = (name: string) => AGENTS[name] ?? name;
 export type Step = { agent: string; taskId?: number; state: "active" | "done" | "failed"; durationMs?: number };
 
 export type Run = {
-  phase: "idle" | "running" | "completed" | "failed" | "cancelled";
+  phase: "idle" | "running" | "completed" | "failed" | "cancelled" | "lost";
+  reconnecting: boolean;
+  startedAt?: number;
+  lastAt?: number;
   steps: Step[];
   tasks: Task[];
   evidence: Evidence[];
@@ -29,25 +32,33 @@ export type Run = {
 
 export type Action =
   | { type: "start" }
-  | { type: "cancel" }
+  | { type: "reconnecting" }
   | { type: "fail"; error: ApiError }
   | { type: "event"; event: StreamEvent };
 
 export const initialRun: Run = {
-  phase: "idle", steps: [], tasks: [], evidence: [], reviews: [], modelCalls: 0,
+  phase: "idle", reconnecting: false, steps: [], tasks: [], evidence: [], reviews: [], modelCalls: 0,
 };
 
 function stop(run: Run, phase: "failed" | "cancelled", error?: ApiError): Run {
   const steps = run.steps.map((step) => (step.state === "active" ? { ...step, state: "failed" as const } : step));
-  return { ...run, phase, error, steps };
+  return { ...run, phase, error, steps, reconnecting: false };
 }
 
-export function reducer(run: Run, action: Action): Run {
+export function reducer(previous: Run, action: Action): Run {
   if (action.type === "start") return { ...initialRun, phase: "running" };
-  if (action.type === "cancel") return stop(run, "cancelled");
-  if (action.type === "fail") return stop(run, "failed", action.error);
+  if (action.type === "reconnecting") return { ...previous, reconnecting: true };
+  if (action.type === "fail") {
+    // A lost connection says nothing about the run itself, so its steps keep their last known state.
+    if (action.error.code === "connection_lost") {
+      return { ...previous, phase: "lost", error: action.error, reconnecting: false };
+    }
+    return stop(previous, "failed", action.error);
+  }
 
   const event = action.event;
+  const at = Date.parse(event.timestamp);
+  const run = { ...previous, reconnecting: false, startedAt: previous.startedAt ?? at, lastAt: at };
   switch (event.type) {
     case "step_started":
       return { ...run, steps: [...run.steps, { agent: event.agent_name, taskId: event.task_id, state: "active" }] };
@@ -65,6 +76,8 @@ export function reducer(run: Run, action: Action): Run {
       return { ...run, phase: "completed", result: event.result };
     case "run_failed":
       return stop(run, "failed", event.error);
+    case "run_cancelled":
+      return stop(run, "cancelled");
     default:
       return run;
   }
@@ -72,7 +85,10 @@ export function reducer(run: Run, action: Action): Run {
 
 const ADVICE: Record<string, string> = {
   backend_unreachable: "Start the backend on port 8000. Check that this page's address is in ORCHIRAA_CORS_ORIGINS.",
-  connection_lost: "The backend stops a run when its connection closes. Run it again to start over.",
+  connection_lost: "The run continues if the backend is still on. Reload this page to rejoin it.",
+  run_limit_reached: "Open the active run under Saved runs, then wait for it or cancel it.",
+  run_interrupted: "Run it again to start over.",
+  run_not_found: "Older runs are removed when the list is full. Choose another saved run.",
   provider_unavailable: "Start Ollama, then run it again.",
   provider_timeout: "The model took too long to answer. Run it again, or ask for fewer tasks.",
   model_missing: "Install the configured model with ollama pull.",

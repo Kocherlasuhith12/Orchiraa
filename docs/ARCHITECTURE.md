@@ -205,4 +205,20 @@ A tool can send a search query only to its fixed HTTPS API. DNS results must be 
 
 For N tasks and V total revisions, a successful run uses 2 + 5N + 2V model calls. The fixed calls are planning and reporting. Each task needs routing, tool selection, research synthesis, analysis and verification. A revision repeats analysis and verification. Graph steps equal model calls plus N executor nodes and one deterministic finalizer. Each executor node dispatches one to three tools serially within server limits. The selector leaves one call available for each remaining task. Admission checks the worst case using V = N times the per-task revision cap. With two tasks and one permitted revision per task, reserve 16 model calls and 19 steps. The default ceilings are 24 calls and 48 steps. Per-run deadlines and evidence limits can still stop an admitted run.
 
-Research contexts include the serialized prompt and output schema. Reports shorten per-task summaries and excerpts together while retaining the first full key point, cited IDs and review limitations. Required context that exceeds the cap fails before generation. The published response retains full captured excerpts. All run state expires with the request. Restart recovery and cross-run lookup are unavailable.
+Research contexts include the serialized prompt and output schema. Reports shorten per-task summaries and excerpts together while retaining the first full key point, cited IDs and review limitations. Required context that exceeds the cap fails before generation. The published response retains full captured excerpts. The research run and stream routes keep all state for the length of the request.
+
+## Saved runs · 0.6.0
+
+```mermaid
+flowchart LR
+  Start[POST /runs] --> Manager[RunManager]
+  Manager -->|background task| Workflow[ResearchWorkflow]
+  Workflow -->|each progress event| Store[(RunStore, SQLite)]
+  Store --> Reader[GET /runs/ID/events]
+  Manager -->|wake readers| Reader
+  Cancel[POST /runs/ID/cancel] --> Manager
+```
+
+`services/runs.py` owns active runs. Starting one creates the database row, then a task that runs `report_research`, the same function the stream route uses. Every event is saved, then readers are woken. A reader is a loop: take the run's wake-up signal, send saved events after its cursor, and wait for the signal or a heartbeat. Readers never affect the run.
+
+A done callback settles every run task, including one cancelled before it ran. If the run has no final event, the callback writes `run_cancelled` after a cancel request or `run_interrupted` during shutdown, then frees the run's slot. Application shutdown cancels active runs before the provider client closes. At startup, rows still marked running come from a crash and are marked interrupted. `storage/runs.py` holds all SQL. Tests replace the database path with a temporary file, including live tests.

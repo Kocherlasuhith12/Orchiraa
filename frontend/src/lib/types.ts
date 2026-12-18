@@ -30,6 +30,14 @@ export type RunResult = { final_report: Report; duration_ms: number };
 
 export type ApiError = { code: string; message: string; request_id?: string };
 
+export type SavedRun = {
+  run_id: string;
+  objective: string;
+  max_tasks: number | null;
+  status: "running" | "completed" | "failed" | "cancelled" | "interrupted";
+  created_at: string;
+};
+
 type Base = { sequence: number; execution_id: string; timestamp: string };
 type StepFields = { agent_name: string; task_id?: number; model_calls: number };
 
@@ -43,4 +51,5 @@ export type StreamEvent = Base &
     | { type: "review"; task_id: number; review: Review }
     | { type: "run_completed"; result: RunResult }
     | { type: "run_failed"; error: ApiError }
+    | { type: "run_cancelled" }
   );

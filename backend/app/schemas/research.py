@@ -100,7 +100,7 @@ class StreamEvent(StrictRecord):
     """One progress event. The fields after timestamp depend on the event type."""
 
     type: Literal["run_started", "step_started", "step_completed", "plan", "evidence", "review",
-                  "run_completed", "run_failed"]
+                  "run_completed", "run_failed", "run_cancelled"]
     sequence: int
     execution_id: UUID
     timestamp: datetime

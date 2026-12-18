@@ -2,7 +2,7 @@
 
 **Multiple Agents. One Intelligence.**
 
-Orchiraa 0.5.0 adds a dashboard with live progress to its research, supervised, sequential and single-agent workflows. It combines local Ollama inference with read-only tools and returns the captured evidence alongside the report.
+Orchiraa 0.6.0 saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local Ollama inference with read-only tools and returns the captured evidence alongside the report.
 
 ## Start from the folder open in Antigravity
 
@@ -69,8 +69,10 @@ You need Node.js 20.9 or later and a running Ollama. Start the backend from the 
 
 ```powershell
 $env:ORCHIRAA_CORS_ORIGINS = '["http://localhost:3000","http://127.0.0.1:3000"]'
-.\.venv\Scripts\python.exe -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000 --no-access-log
+.\.venv\Scripts\python.exe -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000 --no-access-log --timeout-graceful-shutdown 5
 ```
+
+The last option lets Ctrl+C stop the backend within 5 seconds while a dashboard is connected. Without it, the backend waits for open progress streams to close.
 
 In a second terminal, start the dashboard and open http://127.0.0.1:3000.
 
@@ -80,7 +82,9 @@ npm ci
 npm run dev
 ```
 
-Closing or reloading the page cancels its run. See [frontend/README.md](frontend/README.md) for tests.
+Runs continue when you close or reload the page. The address holds the open run, and **Saved runs** lists earlier ones. Cancel stops a run. A backend restart marks its active run as interrupted. See [frontend/README.md](frontend/README.md) for tests.
+
+Saved runs live in `data/orchiraa.db`, which Git ignores. It holds objectives, reports and evidence as plain text. Delete it while the backend is stopped to clear all saved runs. Only one backend can use the file at a time.
 
 ## Run a research workflow
 
@@ -107,6 +111,9 @@ Process environment variables take precedence over root `.env`. Copy the example
 | ORCHIRAA_UPLOAD_TIMEOUT_SECONDS | 10 | Whole body upload deadline, above 0 through 60 |
 | ORCHIRAA_MAX_BODY_BYTES | 32768 | Raw byte cap, configurable from 64 through 1048576 |
 | ORCHIRAA_CORS_ORIGINS | [] | JSON list of exact browser origins, e.g. ["http://localhost:3000"] |
+| ORCHIRAA_DATABASE_PATH | data/orchiraa.db | Saved-run database, relative to the working directory |
+| ORCHIRAA_RUNS_MAX_ACTIVE | 1 | Saved runs that may execute at once, 1–4 |
+| ORCHIRAA_RUNS_MAX_SAVED | 100 | Newest runs kept, 1–1000. Older finished runs are removed |
 
 | Workflow variable | Default | Limits |
 | --- | --- | --- |
@@ -149,7 +156,7 @@ Phase 1.1 passed 47 offline tests, with the live test skipped. Three live HTTP r
 | LangSmith SDK | 0.17.0 | Local context manager to disable graph tracing, including when enabled in the environment |
 | Ollama | 0.40.22 | Separate local model server |
 
-Declared ranges and the test extra live in [pyproject.toml](backend/pyproject.toml). The [Windows Python 3.11 snapshot](backend/requirements-win-py311.lock) pins resolved runtime and test packages. Setuptools builds the editable project. The frontend directory remains reserved.
+SQLite comes with Python's standard library. Declared ranges and the test extra live in [pyproject.toml](backend/pyproject.toml). The [Windows Python 3.11 snapshot](backend/requirements-win-py311.lock) pins resolved runtime and test packages. Setuptools builds the editable project. The frontend directory remains reserved.
 
 ## Project guide
 

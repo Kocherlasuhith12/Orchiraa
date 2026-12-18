@@ -11,4 +11,4 @@
 
 ## Recommended next increment
 
-Implement the 0.4.0 research workflow under decisions 013–016. Durable storage, checkpoints and restart recovery belong to a later infrastructure phase.
+Phase 6 began in 0.6.0 with saved research runs in SQLite (decision 019). Authentication should come next, because saved runs are readable by anything that can reach the API. Provider switching, token accounting, OpenTelemetry, rate limits, Docker, CI and deployment remain.

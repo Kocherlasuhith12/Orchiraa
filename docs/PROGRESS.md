@@ -1,3 +1,38 @@
+# Phase 06 · Operational readiness · 0.6.0
+
+## Saved runs · 2026-12-18
+
+The owner chose SQLite and runs that continue after a disconnect. See decision 019. Starting tree: `ff2e769`, clean.
+
+Delivered:
+
+* `/api/v1/runs` routes start, list, show, follow and cancel saved research runs. Each event is saved, so a client can replay from any sequence number.
+* Shutdown and crashes leave no run marked as running. Both end as interrupted with a `run_interrupted` event.
+* A second backend on the same database file fails at startup.
+* The dashboard keeps the open run in its address, reconnects after a dropped connection, and lists saved runs. Cancel is a backend request.
+* The 0.5.0 stream route is unchanged.
+
+| Verification command | Observed result |
+| --- | --- |
+| `.\.venv\Scripts\python.exe -m pytest backend/tests -q` | 180 passed, 5 opt-in live skips |
+| `npm run typecheck`, `npm run lint` | No errors |
+| `npm test` | 11 passed |
+| Real backend and qwen3:4b over HTTP: leave after 8 s, rejoin with `after=3` | Received events 4–23 once each, ending in run_completed, 1m 51s |
+| Same, backend force-stopped during a run, then restarted | Run status interrupted, final event run_failed with run_interrupted |
+| Second backend on the same file | Startup failed: "The run database is in use by another backend" |
+| Real dashboard and backend, page reloaded during "Choose tools" | Rejoined at the same step, finished in 2m 24s with 7 model calls |
+| Ctrl+Break during a run with a reader connected, `--timeout-graceful-shutdown 5` | Stopped in 5.3 s. Run saved as interrupted |
+
+In one live run the model wrote "2:57" for 257 in its summary. The calculator evidence and result, 405, were correct. This is the known copying weakness of qwen3:4b, not a storage fault.
+
+Remaining:
+
+* The API has no authentication. Any process or web page that can reach the backend can read saved runs. A DNS-rebinding page could read them too. Authentication and a host allowlist come next.
+* The database is plain text. There is no delete route, only removal of the oldest runs and deletion of the whole file.
+* A run cannot resume after a restart. It ends as interrupted.
+* After a reload, the elapsed time shows 0s for up to half a second.
+* Provider switching, token accounting, OpenTelemetry, rate limits, Docker, CI and deployment are not started.
+
 # Phase 05 · Operator and user experience · 0.5.0
 
 Started 2026-12-18. The owner asked the backend contributor to start this phase, including the first dashboard. Antigravity remains the listed frontend owner in AGENTS.

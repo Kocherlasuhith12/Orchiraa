@@ -47,8 +47,10 @@ def register_handlers(app: FastAPI) -> None:
     async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
         message = "Supply a JSON object with one objective of 1 to 8000 characters."
         if request.url.path in {"/api/v1/workflows/run", "/api/v1/workflows/supervised/run", "/api/v1/workflows/research/run",
-                                "/api/v1/workflows/research/stream"}:
+                                "/api/v1/workflows/research/stream", "/api/v1/runs"} and request.method == "POST":
             message = "Supply an objective of 1 to 8000 characters and optionally a positive integer max_tasks."
+        elif request.url.path.startswith("/api/v1/runs"):
+            message = "Supply a valid run ID and query values within their limits."
         return error_response(422, "invalid_request", message, request.state.request_id)
 
     @app.exception_handler(HTTPException)

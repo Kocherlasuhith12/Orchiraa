@@ -22,6 +22,7 @@ secrets/
 *.pfx
 credentials.json
 api_keys.json
+data/
 models/
 .ollama/
 *.gguf

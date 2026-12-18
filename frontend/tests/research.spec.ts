@@ -36,28 +36,68 @@ test("names the failed step and keeps the evidence", async ({ page }) => {
   await run(page, "fail this run");
   const box = alert(page, "Stopped at “Analyze”");
   await expect(box).toContainText("The reviewer did not accept the answer");
-  await expect(box).toContainText("11111111-2222-4333-8444-555555555555");
+  await expect(box).toContainText(/request [0-9a-f-]{36}/);
   await expect(page.getByRole("heading", { name: "[1] Example article" })).toBeVisible();
 });
 
-test("reports a lost connection and can run again", async ({ page }) => {
+test("rejoins a run after the connection drops", async ({ page }) => {
   await run(page, "drop the connection");
-  await expect(alert(page, "connection_lost")).toBeVisible();
-  await page.getByLabel("Research objective").fill("Add two numbers");
-  await page.getByRole("button", { name: "Run research" }).click();
+  await expect(status(page)).toHaveText("Reconnecting");
   await expect(status(page)).toHaveText("Finished");
-  await expect(alert(page, "connection_lost")).toHaveCount(0);
+  // Every step appears once, so the page neither lost nor repeated an event.
+  await expect(page.getByRole("list", { name: "Steps" }).getByRole("listitem")).toHaveCount(11);
+  await expect(alert(page, "Connection lost")).toHaveCount(0);
 });
 
-test("cancel closes the backend connection", async ({ page, request }) => {
-  const count = async () => (await (await request.get(`${MOCK}/disconnects`)).json()).disconnects;
-  const before = await count();
+test("reports a lost connection after several attempts", async ({ page }) => {
+  await run(page, "unreachable backend");
+  await expect(alert(page, "Connection lost")).toContainText("Reload this page to rejoin it", { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Run research" })).toBeEnabled();
+});
+
+test("a reload returns to the active run", async ({ page }) => {
+  await run(page, "Reload during this run");
+  await expect(status(page)).toHaveText("Pick task, task 1");
+  await page.reload();
+  await expect(page.getByLabel("Research objective")).toHaveValue("Reload during this run");
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
+  await expect(status(page)).toHaveText("Finished");
+  await expect(page.getByRole("list", { name: "Steps" }).getByRole("listitem")).toHaveCount(11);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "The sum is 405" })).toBeVisible();
+});
+
+test("opens a saved run while another continues", async ({ page }) => {
+  await run(page, "First saved run");
+  await expect(status(page)).toHaveText("Finished");
+  await page.getByLabel("Research objective").fill("hang in the background");
+  await page.getByRole("button", { name: "Run research" }).click();
+  await expect(status(page)).toHaveText("Run tools, task 1");
+  const saved = page.getByRole("list", { name: "Saved runs" });
+  await saved.getByRole("button", { name: "First saved run" }).first().click();
+  await expect(page.getByRole("heading", { name: "The sum is 405" })).toBeVisible();
+  await saved.getByRole("button", { name: /hang in the background.*Running/ }).click();
+  await expect(status(page)).toHaveText("Run tools, task 1");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(status(page)).toHaveText("Cancelled");
+  await expect(saved.getByRole("button", { name: /hang in the background.*Cancelled/ })).toBeVisible();
+});
+
+test("cancel stops the run on the backend", async ({ page, request }) => {
   await run(page, "hang forever");
   await expect(status(page)).toHaveText("Run tools, task 1");
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(status(page)).toHaveText("Cancelled");
-  await expect.poll(count).toBe(before + 1);
+  const id = new URL(page.url()).searchParams.get("run");
+  expect((await (await request.get(`${MOCK}/api/v1/runs/${id}`)).json()).status).toBe("cancelled");
   await expect(page.getByRole("button", { name: "Run research" })).toBeEnabled();
+});
+
+test("explains a busy backend and a missing run", async ({ page }) => {
+  await run(page, "busy backend");
+  await expect(alert(page, "The run did not start")).toContainText("Open the active run under Saved runs");
+  await page.goto("/?run=00000000-0000-4000-8000-000000000000");
+  await expect(alert(page, "Saved run not found")).toContainText("run_not_found");
 });
 
 test("explains a rejected request", async ({ page }) => {

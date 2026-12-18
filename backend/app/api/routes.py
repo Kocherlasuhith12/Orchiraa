@@ -1,6 +1,7 @@
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.core.errors import ProviderFailure, ProviderTimeout, ProviderUnavailable
@@ -12,7 +13,9 @@ from app.services.supervised import SupervisedService
 from app.schemas.research import ResearchResponse, StreamEvent, ToolCatalog
 from app.services.research import ResearchWorkflow, stream_research
 from app.tools.network import registry
+from app.schemas.runs import RunList, RunSummary
 from app.services.execution import ExecutionService
+from app.services.runs import RunManager
 from app.services.workflow import WorkflowService
 
 router = APIRouter()
@@ -23,6 +26,13 @@ async def get_provider(request: Request) -> ModelProvider:
 
 
 Provider = Annotated[ModelProvider, Depends(get_provider)]
+
+
+async def get_runs(request: Request) -> RunManager:
+    return request.app.state.runs
+
+
+Runs = Annotated[RunManager, Depends(get_runs)]
 
 
 async def get_service(provider: Provider) -> ExecutionService:
@@ -96,6 +106,11 @@ async def run_research(body: WorkflowRunRequest, request: Request, provider: Pro
     return await ResearchWorkflow(provider, settings, registry(settings), request.state.request_id, body).run()
 
 
+def event_stream(events) -> StreamingResponse:
+    return StreamingResponse(events, media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
 @router.post("/api/v1/workflows/research/stream", response_class=StreamingResponse, responses={
     200: {"model": StreamEvent, "content": {"text/event-stream": {}},
           "description": "Server-sent events. Each data line is one StreamEvent."},
@@ -105,5 +120,43 @@ async def stream_research_run(body: WorkflowRunRequest, request: Request, provid
     """Run research and report progress as it happens. Failures after the start arrive as run_failed events."""
     settings = request.app.state.settings
     events = stream_research(provider, settings, registry(settings), request.state.request_id, body)
-    return StreamingResponse(events, media_type="text/event-stream",
-                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    return event_stream(events)
+
+
+@router.post("/api/v1/runs", status_code=202, responses={
+    code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422)
+})
+async def start_run(body: WorkflowRunRequest, request: Request, provider: Provider, runs: Runs) -> RunSummary:
+    """Start a saved research run. It continues when the client disconnects."""
+    return runs.start(request.state.request_id, body, provider)
+
+
+@router.get("/api/v1/runs", responses={422: {"model": ErrorResponse}})
+async def list_runs(runs: Runs, limit: Annotated[int, Query(ge=1, le=100)] = 20) -> RunList:
+    """List saved runs, newest first."""
+    return RunList(runs=runs.store.recent(limit))
+
+
+@router.get("/api/v1/runs/{run_id}", responses={code: {"model": ErrorResponse} for code in (404, 422)})
+async def get_run(run_id: UUID, runs: Runs) -> RunSummary:
+    return runs.get(run_id)
+
+
+@router.get("/api/v1/runs/{run_id}/events", response_class=StreamingResponse, responses={
+    200: {"model": StreamEvent, "content": {"text/event-stream": {}},
+          "description": "Server-sent events. Each data line is one StreamEvent."},
+    **{code: {"model": ErrorResponse} for code in (404, 422)}
+})
+async def follow_run(run_id: UUID, runs: Runs,
+                     after: Annotated[int, Query(ge=0, le=1_000_000)] = 0) -> StreamingResponse:
+    """Replay saved events after a sequence number, then follow the run. Leaving does not stop it."""
+    runs.get(run_id)
+    return event_stream(runs.follow(run_id, after))
+
+
+@router.post("/api/v1/runs/{run_id}/cancel", responses={
+    code: {"model": ErrorResponse} for code in (404, 415, 422)
+})
+async def cancel_run(run_id: UUID, runs: Runs) -> RunSummary:
+    """Stop an active run. A finished run is returned unchanged."""
+    return await runs.cancel(run_id)

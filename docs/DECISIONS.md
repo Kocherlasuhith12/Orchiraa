@@ -24,6 +24,16 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 019 · Saved runs in SQLite
+
+Phase 6 starts with saved runs, so a reload or a dropped connection no longer loses work. The owner chose SQLite over PostgreSQL: it ships with Python, needs no server and adds no dependency. PostgreSQL and Docker are not installed on the development machine. One class, `RunStore`, holds all SQL, so PostgreSQL can replace it without touching routes or the workflow.
+
+A new route family runs research as a background task that outlives its HTTP request. Clients replay saved events after a sequence number, then follow live ones. Cancel is an explicit request. This replaces decision 018 for the dashboard. The 0.5.0 stream route keeps its documented behavior, so existing clients are unaffected.
+
+The store calls SQLite synchronously on the event loop. Each write is one small transaction in WAL mode with normal synchronization, so it does not wait for a disk flush. Synchronous calls also keep each write atomic with respect to the loop: a reader takes its wake-up signal, then reads, and cannot miss an event saved in between. The file is opened with an exclusive lock. A second backend on the same file fails at startup, instead of marking the first backend's active runs as interrupted.
+
+At most one run is active by default, because runs share one local model. A run left as running by a crash is marked interrupted at the next start. There is no resume: replaying a half-finished graph would repeat model and tool calls. The newest 100 finished runs are kept. The database holds objectives, reports and evidence as plain text, and the API has no authentication yet.
+
 ## 017 · Greedy decoding for constrained JSON
 
 The Ollama adapter sends temperature 0 whenever it sends a JSON schema. This covers the sequential, supervised and research routes. The single-agent route keeps the model's own sampling defaults. Under the installed qwen3:4b default of 0.6, sampled JSON sometimes corrupted copied values, such as "17 and 2: 391" for "17 and 23". A corrupted completion criterion cannot be repaired by the analyst, so the run exhausted its revisions. Greedy decoding reduces this variation. It does not guarantee accurate model text. Measurements are in PROGRESS.

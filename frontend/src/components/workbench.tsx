@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { getBackend, RunError, streamResearch, type SystemStatus, type ToolInfo } from "@/lib/api";
+import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { cancelRun, followRun, getBackend, getRun, listRuns, RunError, startRun, type SystemStatus, type ToolInfo } from "@/lib/api";
 import { agentLabel, initialRun, reducer, seconds } from "@/lib/run";
+import type { ApiError, SavedRun } from "@/lib/types";
 import { Flow } from "./flow";
-import { EvidenceList, Failure, Plan, ReportView, Steps } from "./results";
+import { EvidenceList, Failure, Plan, ReportView, SavedRuns, Steps } from "./results";
 
 const EXAMPLES = [
   { label: "Calculation", tasks: 1, text: "Use the calculator to add 148 and 257." },
@@ -23,6 +24,14 @@ function backendText(backend: Backend) {
   return `Ready. ${backend.status.model}, ${tools} of ${backend.tools.length} tools available`;
 }
 
+function errorDetail(error: unknown): ApiError {
+  return error instanceof RunError ? error.detail
+    : { code: "client_error", message: "The page could not read the backend's answer." };
+}
+
+// The address holds the open run, so a reload returns to it.
+const runInAddress = () => new URLSearchParams(window.location.search).get("run");
+
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="bg-panel p-5">
@@ -36,47 +45,86 @@ export function Workbench() {
   const [objective, setObjective] = useState(EXAMPLES[0].text);
   const [maxTasks, setMaxTasks] = useState(1);
   const [run, dispatch] = useReducer(reducer, initialRun);
-  const [elapsed, setElapsed] = useState(0);
+  const [runId, setRunId] = useState<string>();
+  const [saved, setSaved] = useState<SavedRun[]>([]);
+  const [notice, setNotice] = useState("");
+  const [now, setNow] = useState(0);
   const [backend, setBackend] = useState<Backend>("checking");
   const controller = useRef<AbortController | null>(null);
   const running = run.phase === "running";
 
-  useEffect(() => {
-    getBackend().then(setBackend, () => setBackend("offline"));
-    return () => controller.current?.abort();
+  /** Shows one run from its first event. Leaving an earlier run does not stop it. */
+  const show = useCallback(async (find: () => Promise<SavedRun>) => {
+    controller.current?.abort();
+    const abort = new AbortController();
+    controller.current = abort;
+    setRunId(undefined);
+    setNotice("");
+    dispatch({ type: "start" });
+    try {
+      const found = await find();
+      if (abort.signal.aborted) return;
+      setRunId(found.run_id);
+      setObjective(found.objective);
+      setMaxTasks(found.max_tasks === 1 ? 1 : 2);
+      window.history.replaceState(null, "", `?run=${found.run_id}`);
+      for await (const item of followRun(found.run_id, abort.signal)) {
+        if (abort.signal.aborted) return;
+        dispatch(item === "reconnecting" ? { type: "reconnecting" } : { type: "event", event: item });
+      }
+    } catch (error) {
+      if (abort.signal.aborted) return;
+      const detail = errorDetail(error);
+      if (detail.code === "run_not_found") window.history.replaceState(null, "", window.location.pathname);
+      dispatch({ type: "fail", error: detail });
+    }
   }, []);
 
   useEffect(() => {
+    getBackend().then(setBackend, () => setBackend("offline"));
+    const id = runInAddress();
+    // Opening the run is the synchronization with the address that this effect exists for.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (id) void show(() => getRun(id));
+    return () => controller.current?.abort();
+  }, [show]);
+
+  useEffect(() => {
+    // The header already reports an offline backend.
+    listRuns().then(setSaved, () => {});
+  }, [runId, run.phase]);
+
+  useEffect(() => {
     if (!running) return;
-    const started = Date.now();
-    const timer = setInterval(() => setElapsed(Date.now() - started), 500);
+    const timer = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(timer);
   }, [running]);
 
-  async function start(event: FormEvent) {
+  function start(event: FormEvent) {
     event.preventDefault();
-    const abort = new AbortController();
-    controller.current = abort;
-    setElapsed(0);
-    dispatch({ type: "start" });
+    void show(() => startRun(objective.trim(), maxTasks));
+  }
+
+  async function cancel() {
+    if (!runId) return;
+    setNotice("");
     try {
-      for await (const item of streamResearch(objective.trim(), maxTasks, abort.signal)) {
-        dispatch({ type: "event", event: item });
-      }
+      await cancelRun(runId);
     } catch (error) {
-      if (abort.signal.aborted) dispatch({ type: "cancel" });
-      else if (error instanceof RunError) dispatch({ type: "fail", error: error.detail });
-      else dispatch({ type: "fail", error: { code: "client_error", message: "The page could not read the backend's answer." } });
+      setNotice(`Cancel failed. ${errorDetail(error).message}`);
     }
   }
 
   const current = run.steps.at(-1);
-  const status = {
+  const { startedAt = 0, lastAt = 0 } = run;
+  const elapsed = startedAt ? Math.max(0, (running ? now : lastAt) - startedAt) : 0;
+  const status = run.reconnecting ? "Reconnecting" : {
     idle: "No run yet",
     running: current ? agentLabel(current.agent) + (current.taskId ? `, task ${current.taskId}` : "") : "Starting",
     completed: "Finished",
     failed: "Stopped with an error",
     cancelled: "Cancelled",
+    lost: "Connection lost",
   }[run.phase];
   const numbers = new Map(run.evidence.map((item, index) => [item.evidence_id, index + 1]));
 
@@ -109,10 +157,11 @@ export function Workbench() {
             </select>
             {/* Separate keys stop a double click on Run from landing on a reused Cancel button. */}
             {running
-              ? <button key="cancel" type="button" className="primary ml-auto" onClick={() => controller.current?.abort()}>Cancel</button>
+              ? <button key="cancel" type="button" className="primary ml-auto" disabled={!runId} onClick={cancel}>Cancel</button>
               : <button key="run" type="submit" className="primary ml-auto" disabled={!objective.trim()}>Run research</button>}
           </div>
           <p className="text-soft">Parts of the objective beyond the task limit are left out.</p>
+          {notice && <p role="alert">{notice}</p>}
         </form>
 
         <section className="bg-panel p-5" aria-label="Progress">
@@ -145,6 +194,10 @@ export function Workbench() {
           <Panel title="Steps"><Steps steps={run.steps} /></Panel>
         </div>
       )}
+
+      <Panel title="Saved runs">
+        <SavedRuns runs={saved} current={runId} onOpen={(item) => void show(() => getRun(item.run_id))} />
+      </Panel>
     </main>
   );
 }

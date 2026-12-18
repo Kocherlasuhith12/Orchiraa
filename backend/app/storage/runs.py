@@ -1,0 +1,111 @@
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import NamedTuple
+from uuid import UUID
+
+from app.schemas.research import StreamEvent
+from app.schemas.runs import RunStatus, RunSummary
+
+SCHEMA = """
+BEGIN;
+CREATE TABLE runs (
+    position INTEGER PRIMARY KEY,
+    run_id TEXT NOT NULL UNIQUE,
+    objective TEXT NOT NULL,
+    max_tasks INTEGER,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    finished_at TEXT
+);
+CREATE TABLE events (
+    run_id TEXT NOT NULL REFERENCES runs (run_id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (run_id, sequence)
+) WITHOUT ROWID;
+PRAGMA user_version = 1;
+COMMIT;
+"""
+COLUMNS = "run_id, objective, max_tasks, status, created_at, finished_at"
+
+
+class SavedEvent(NamedTuple):
+    sequence: int
+    type: str
+    data: str
+
+
+class RunStore:
+    """Saved runs and their progress events in one SQLite file.
+
+    Calls are synchronous and short, so each one is atomic with respect to the event loop.
+    """
+
+    def __init__(self, path: Path, max_saved: int):
+        self.max_saved = max_saved
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(path, timeout=1)
+        try:
+            # The exclusive lock stops a second backend from marking this one's active runs as interrupted.
+            self.db.execute("PRAGMA locking_mode = EXCLUSIVE")
+            self.db.execute("PRAGMA journal_mode = WAL")
+            self.db.execute("PRAGMA synchronous = NORMAL")
+            self.db.execute("PRAGMA foreign_keys = ON")
+            version = self.db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                self.db.executescript(SCHEMA)
+            elif version != 1:
+                raise RuntimeError("The run database was created by a different Orchiraa version.")
+        except sqlite3.Error:
+            self.db.close()
+            raise RuntimeError("The run database is in use by another backend, or it cannot be read.") from None
+        except RuntimeError:
+            self.db.close()
+            raise
+
+    def close(self) -> None:
+        self.db.close()
+
+    def create(self, run_id: UUID, objective: str, max_tasks: int | None) -> None:
+        with self.db:
+            self.db.execute("INSERT INTO runs (run_id, objective, max_tasks, status, created_at) VALUES (?, ?, ?, ?, ?)",
+                            (str(run_id), objective, max_tasks, "running", datetime.now(timezone.utc).isoformat()))
+            self.db.execute("DELETE FROM runs WHERE status != 'running' AND position NOT IN "
+                            "(SELECT position FROM runs ORDER BY position DESC LIMIT ?)", (self.max_saved,))
+
+    def append(self, event: StreamEvent, status: RunStatus) -> None:
+        """Save one event. Any status other than running also ends the run."""
+        with self.db:
+            self.db.execute("INSERT INTO events (run_id, sequence, type, data) VALUES (?, ?, ?, ?)",
+                            (str(event.execution_id), event.sequence, event.type, event.model_dump_json(exclude_none=True)))
+            if status != "running":
+                self.db.execute("UPDATE runs SET status = ?, finished_at = ? WHERE run_id = ?",
+                                (status, event.timestamp.isoformat(), str(event.execution_id)))
+
+    def get(self, run_id: UUID) -> RunSummary | None:
+        row = self.db.execute(f"SELECT {COLUMNS} FROM runs WHERE run_id = ?", (str(run_id),)).fetchone()
+        return self._summary(row) if row else None
+
+    def recent(self, limit: int) -> list[RunSummary]:
+        rows = self.db.execute(f"SELECT {COLUMNS} FROM runs ORDER BY position DESC LIMIT ?", (limit,))
+        return [self._summary(row) for row in rows]
+
+    def running(self) -> list[UUID]:
+        return [UUID(row[0]) for row in self.db.execute("SELECT run_id FROM runs WHERE status = 'running'")]
+
+    def events(self, run_id: UUID, after: int) -> list[SavedEvent]:
+        rows = self.db.execute("SELECT sequence, type, data FROM events WHERE run_id = ? AND sequence > ? ORDER BY sequence",
+                               (str(run_id), after))
+        return [SavedEvent(*row) for row in rows]
+
+    def last_sequence(self, run_id: UUID) -> int:
+        return self.db.execute("SELECT COALESCE(MAX(sequence), 0) FROM events WHERE run_id = ?", (str(run_id),)).fetchone()[0]
+
+    @staticmethod
+    def _summary(row: tuple) -> RunSummary:
+        run_id, objective, max_tasks, status, created, finished = row
+        return RunSummary(run_id=UUID(run_id), objective=objective, max_tasks=max_tasks, status=status,
+                          created_at=datetime.fromisoformat(created),
+                          finished_at=datetime.fromisoformat(finished) if finished else None)

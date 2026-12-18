@@ -255,27 +255,38 @@ class ResearchWorkflow:
         return result
 
 
+TERMINAL = ("run_completed", "run_failed", "run_cancelled")
+
+
+def sse(sequence: int, kind: str, data: str) -> str:
+    return f"id: {sequence}\nevent: {kind}\ndata: {data}\n\n"
+
+
+async def report_research(provider, settings, registry, execution_id, request,
+                          publish: Callable[[StreamEvent], None]) -> None:
+    """Run one workflow and publish its progress. Every failure except cancellation becomes a final event."""
+    sequence = itertools.count(1)
+
+    def emit(kind, **fields):
+        publish(StreamEvent(type=kind, sequence=next(sequence), execution_id=execution_id,
+                            timestamp=datetime.now(timezone.utc), **fields))
+
+    emit("run_started")
+    try:
+        result = await ResearchWorkflow(provider, settings, registry, execution_id, request, emit).run()
+    except Exception as exc:
+        # The caller has already been answered, so the failure must travel as a sanitized event.
+        known = exc if isinstance(exc, AppError) else AppError()
+        emit("run_failed", error=ErrorDetail(code=known.code, message=known.message, request_id=execution_id))
+    else:
+        emit("run_completed", result=result)
+
+
 async def stream_research(provider, settings, registry, execution_id, request,
                           heartbeat: float = 15) -> AsyncIterator[str]:
     """Run one workflow and yield its progress as server-sent events. Closing the stream cancels the run."""
     queue: asyncio.Queue[StreamEvent] = asyncio.Queue()
-    sequence = itertools.count(1)
-
-    def emit(kind, **fields):
-        queue.put_nowait(StreamEvent(type=kind, sequence=next(sequence), execution_id=execution_id,
-                                     timestamp=datetime.now(timezone.utc), **fields))
-
-    async def execute():
-        emit("run_started")
-        try:
-            result = await ResearchWorkflow(provider, settings, registry, execution_id, request, emit).run()
-            emit("run_completed", result=result)
-        except Exception as exc:
-            # Headers are already sent, so every failure must travel as a sanitized event.
-            known = exc if isinstance(exc, AppError) else AppError()
-            emit("run_failed", error=ErrorDetail(code=known.code, message=known.message, request_id=execution_id))
-
-    task = asyncio.create_task(execute())
+    task = asyncio.create_task(report_research(provider, settings, registry, execution_id, request, queue.put_nowait))
     try:
         while True:
             try:
@@ -283,8 +294,8 @@ async def stream_research(provider, settings, registry, execution_id, request,
             except TimeoutError:
                 yield ": keep-alive\n\n"
                 continue
-            yield f"id: {item.sequence}\nevent: {item.type}\ndata: {item.model_dump_json(exclude_none=True)}\n\n"
-            if item.type in ("run_completed", "run_failed"):
+            yield sse(item.sequence, item.type, item.model_dump_json(exclude_none=True))
+            if item.type in TERMINAL:
                 return
     finally:
         task.cancel()

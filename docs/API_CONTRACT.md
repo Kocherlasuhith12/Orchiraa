@@ -1,13 +1,13 @@
-# HTTP API · 0.5.0
+# HTTP API · 0.6.0
 
-Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless.
+Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless, except saved runs (0.6.0).
 
 ## GET /health
 
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.5.0"}
+{"status":"ok","version":"0.6.0"}
 ```
 
 ## GET /api/v1/system/status
@@ -197,4 +197,26 @@ Errors use the existing correlated ErrorResponse. Unknown tools, invalid argumen
 | run_completed | result: the complete research response |
 | run_failed | error: code, message and request_id |
 
-Agent names are planner, supervisor, research_select, executor, research_summarize, analyst, verification, report and finalizer. Exactly one of run_completed or run_failed ends a stream that finishes. Validation and body errors still return an HTTP error before streaming. Later failures, including an excessive max_tasks, arrive as run_failed with HTTP 200. Comment lines keep an idle connection open. Closing the connection cancels the run. A run cannot be resumed or replayed, so a client that loses its connection must start again. Use fetch to read the stream, because browser EventSource cannot send POST.
+Agent names are planner, supervisor, research_select, executor, research_summarize, analyst, verification, report and finalizer. Exactly one of run_completed or run_failed ends a stream that finishes. Validation and body errors still return an HTTP error before streaming. Later failures, including an excessive max_tasks, arrive as run_failed with HTTP 200. Comment lines keep an idle connection open. Closing the connection cancels the run. A run cannot be resumed or replayed, so a client that loses its connection must start again. Use fetch to read the stream, because browser EventSource cannot send POST. This route still cancels on disconnect. Saved runs below continue instead.
+
+### Saved runs (0.6.0)
+
+A saved run executes the same research workflow in the background. Closing a connection does not stop it. The backend saves the run and every progress event in a local SQLite file, so a client can leave, return and replay. The run ID equals the X-Request-ID of the request that started it.
+
+| Route | Result |
+| --- | --- |
+| `POST /api/v1/runs` | Same body as the research routes. **202** with a run summary. **409** `run_limit_reached` when the active-run limit is in use |
+| `GET /api/v1/runs?limit=20` | `{"runs": [...]}`, newest first. limit 1–100 |
+| `GET /api/v1/runs/{run_id}` | One run summary. **404** `run_not_found` |
+| `GET /api/v1/runs/{run_id}/events?after=0` | `text/event-stream`. Saved events with a sequence above `after`, then live ones until the run ends. A finished run's stream closes after its last event |
+| `POST /api/v1/runs/{run_id}/cancel` | Send `{}` as JSON. Stops an active run and returns its summary. A finished run is returned unchanged |
+
+```json
+{"run_id":"97e130ce-5b94-461e-9802-17772b8460e1","objective":"Use the calculator to add 148 and 257.","max_tasks":1,"status":"completed","created_at":"2026-12-17T21:09:40.594926Z","finished_at":"2026-12-17T21:11:31.343771Z"}
+```
+
+Status is running, completed, failed, cancelled or interrupted. Events use the StreamEvent format above with one addition: `run_cancelled`, with no extra fields. Every saved run ends with one of run_completed, run_failed or run_cancelled. A run that the backend could not finish, because it stopped or crashed, gets status interrupted and a final run_failed event with code `run_interrupted`. The backend adds that event when it shuts down or, after a crash, at its next start.
+
+To follow a run, remember the last sequence received and reconnect with `after` set to it. Events are never repeated or skipped. Invalid run IDs and query values return 422 `invalid_request`. A cancel request without `Content-Type: application/json` returns 415, so a cross-site form cannot cancel a run.
+
+The oldest finished runs are removed when the saved count passes `ORCHIRAA_RUNS_MAX_SAVED`. There is no delete route. To remove all saved runs, stop the backend and delete the database file.

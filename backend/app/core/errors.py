@@ -93,6 +93,23 @@ class Incomplete(AppError):
     message = "The analyst reported unmet completion criteria."
 
 
+class RunNotFound(AppError):
+    status_code = 404
+    code = "run_not_found"
+    message = "No saved run has this ID."
+
+
+class RunLimit(AppError):
+    status_code = 409
+    code = "run_limit_reached"
+    message = "Another run is still active."
+
+
+class RunInterrupted(AppError):
+    code = "run_interrupted"
+    message = "The backend stopped before this run finished."
+
+
 class ProviderFailure(AppError):
     status_code = 502
     code = "provider_failure"

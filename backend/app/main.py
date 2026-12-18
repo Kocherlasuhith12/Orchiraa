@@ -9,6 +9,8 @@ from app.api.routes import router
 from app.core.config import Settings
 from app.core.logging import configure_logging
 from app.providers.ollama import OllamaProvider
+from app.services.runs import RunManager
+from app.storage.runs import RunStore
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -21,7 +23,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             base_url=str(config.ollama_url), timeout=config.timeout_seconds, trust_env=False,
         ) as client:
             app.state.provider = OllamaProvider(client, config)
-            yield
+            app.state.runs = RunManager(RunStore(config.database_path, config.runs_max_saved), config)
+            try:
+                yield
+            finally:
+                # Stop background runs while their HTTP client is still open.
+                await app.state.runs.close()
 
     app = FastAPI(title="Orchiraa", version=version("orchiraa"), lifespan=lifespan)
     app.state.settings = config

@@ -1,5 +1,5 @@
 import { advice, agentLabel, seconds, type Run, type Step } from "@/lib/run";
-import type { Evidence, Report, Review, Task } from "@/lib/types";
+import type { Evidence, Report, Review, SavedRun, Task } from "@/lib/types";
 
 const SOURCES: Record<string, string> = {
   calculator: "Calculator", datetime: "Clock", wikipedia_search: "Wikipedia", web_search: "Web search",
@@ -102,10 +102,36 @@ export function ReportView({ report, numbers }: { report: Report; numbers: Map<s
   );
 }
 
+const OUTCOMES: Record<SavedRun["status"], string> = {
+  running: "Running", completed: "Finished", failed: "Failed", cancelled: "Cancelled", interrupted: "Interrupted",
+};
+
+export function SavedRuns({ runs, current, onOpen }: {
+  runs: SavedRun[]; current?: string; onOpen: (run: SavedRun) => void;
+}) {
+  if (runs.length === 0) return <p className="text-soft">Runs appear here and stay after a reload.</p>;
+  return (
+    <ul className="divide-y divide-line" aria-label="Saved runs">
+      {runs.map((run) => (
+        <li key={run.run_id}>
+          <button type="button" className="saved" aria-current={run.run_id === current} onClick={() => onOpen(run)}>
+            <span className="truncate">{run.objective}</span>
+            <span className="shrink-0 text-soft">
+              {OUTCOMES[run.status]}, {new Date(run.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function Failure({ run }: { run: Run }) {
   if (!run.error) return null;
   const stopped = run.steps.findLast((step) => step.state === "failed");
-  const title = stopped ? `Stopped at “${agentLabel(stopped.agent)}”`
+  const title = run.phase === "lost" ? "Connection lost"
+    : run.error.code === "run_not_found" ? "Saved run not found"
+    : stopped ? `Stopped at “${agentLabel(stopped.agent)}”`
     : run.steps.length ? "Stopped between steps" : "The run did not start";
   return (
     <div role="alert" className="border-4 border-alarm bg-panel p-5">

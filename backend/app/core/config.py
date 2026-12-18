@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -43,6 +44,10 @@ class Settings(BaseSettings):
     research_max_revisions: int = Field(default=1, ge=0, le=2)
     search_provider: Literal["disabled", "brave"] = "disabled"
     brave_api_key: SecretStr | None = None
+
+    database_path: Path = Path("data/orchiraa.db")
+    runs_max_active: int = Field(default=1, ge=1, le=4)
+    runs_max_saved: int = Field(default=100, ge=1, le=1000)
 
     @model_validator(mode="after")
     def research_capacity(self):
