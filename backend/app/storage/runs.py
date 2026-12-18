@@ -28,8 +28,38 @@ CREATE TABLE events (
     PRIMARY KEY (run_id, sequence)
 ) WITHOUT ROWID;
 {knowledge}
-PRAGMA user_version = 3;
+{accounts}
+PRAGMA user_version = 4;
 COMMIT;
+"""
+# Accounts, server-side sessions and the security audit log. A session with no user_id belongs to the API token.
+ACCOUNTS = """
+CREATE TABLE users (
+    user_id TEXT PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL,
+    disabled INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE sessions (
+    session_hash TEXT PRIMARY KEY,
+    user_id TEXT REFERENCES users (user_id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at REAL NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX sessions_by_user ON sessions (user_id);
+CREATE TABLE audit (
+    position INTEGER PRIMARY KEY,
+    at TEXT NOT NULL,
+    event TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    actor TEXT,
+    client TEXT,
+    request_id TEXT,
+    target TEXT,
+    detail TEXT
+);
 """
 # Uploaded documents and remembered runs, cut into chunks with one embedding each.
 KNOWLEDGE = """
@@ -54,7 +84,7 @@ CREATE TABLE chunks (
     PRIMARY KEY (document_id, position)
 ) WITHOUT ROWID;
 """
-SCHEMA = SCHEMA.replace("{knowledge}", KNOWLEDGE)
+SCHEMA = SCHEMA.replace("{knowledge}", KNOWLEDGE).replace("{accounts}", ACCOUNTS)
 # Version 2 (0.9.0) adds measured token totals. Runs saved before it keep NULL: their usage was never measured.
 MIGRATE_1_TO_2 = """
 BEGIN;
@@ -67,6 +97,13 @@ MIGRATE_2_TO_3 = f"""
 BEGIN;
 {KNOWLEDGE}
 PRAGMA user_version = 3;
+COMMIT;
+"""
+# Version 4 (0.11.0) adds accounts, revocable sessions and the audit log.
+MIGRATE_3_TO_4 = f"""
+BEGIN;
+{ACCOUNTS}
+PRAGMA user_version = 4;
 COMMIT;
 """
 COLUMNS = "run_id, objective, max_tasks, status, created_at, finished_at, token_usage"
@@ -97,14 +134,17 @@ class RunStore:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 self.db.executescript(SCHEMA)
-                version = 3
+                version = 4
             if version == 1:
                 self.db.executescript(MIGRATE_1_TO_2)
                 version = 2
             if version == 2:
                 self.db.executescript(MIGRATE_2_TO_3)
                 version = 3
-            if version != 3:
+            if version == 3:
+                self.db.executescript(MIGRATE_3_TO_4)
+                version = 4
+            if version != 4:
                 raise RuntimeError("The run database was created by a different Orchiraa version.")
         except sqlite3.Error:
             self.db.close()

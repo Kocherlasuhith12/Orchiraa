@@ -9,8 +9,10 @@ from pydantic import SecretStr, ValidationError
 
 from app.core.config import Settings
 from app.core.logging import JsonFormatter
-from app.core.security import COOKIE, Credentials
+from app.core.security import COOKIE, TOKEN_PRINCIPAL, Credentials
 from app.main import create_app
+from app.storage.accounts import AccountStore
+from app.storage.runs import RunStore
 from conftest import AUTH, TOKEN
 
 pytestmark = pytest.mark.anyio
@@ -83,18 +85,21 @@ async def test_https_sessions_get_a_secure_cookie(clean_environment):
     assert "secure" in signed.headers["set-cookie"].lower()
 
 
-def test_session_values_expire_and_resist_tampering():
-    credentials = Credentials(SecretStr(TOKEN), 60)
-    value = credentials.issue()
-    expires, signature = value.split(".")
-    assert credentials.session_ok(value)
-    assert not Credentials(SecretStr(TOKEN + "y"), 60).session_ok(value)
-    later = str(int(expires) + 1000)
-    for forged in [f"{later}.{signature}", f"{expires}.{signature[:-1]}{'1' if signature[-1] == '0' else '0'}", f"{expires}.", "", "x.y", f"-1.{signature}",
-                   f"{'9' * 20}.{signature}"]:
-        assert not credentials.session_ok(forged), forged
-    old = str(int(time()) - 1)
-    assert not credentials.session_ok(f"{old}.{credentials._sign(old)}")
+def test_session_values_expire_and_resist_tampering(tmp_path):
+    runs = RunStore(tmp_path / "s.db", 10)
+    accounts = AccountStore(runs.db, 1000)
+    value = accounts.open_session(TOKEN_PRINCIPAL, 60)
+    assert accounts.session(value) == TOKEN_PRINCIPAL
+    # The database holds only a hash of the value.
+    assert value not in str(runs.db.execute("SELECT * FROM sessions").fetchall())
+    for forged in [value[:-1] + ("A" if value[-1] != "A" else "B"), "", "x" * 200, value + "x", None]:
+        assert accounts.session(forged) is None, forged
+    expired = accounts.open_session(TOKEN_PRINCIPAL, -1)
+    assert accounts.session(expired) is None
+    accounts.close_session(value)
+    assert accounts.session(value) is None
+    assert Credentials(SecretStr(TOKEN), 60).token_ok(TOKEN) and not Credentials(SecretStr(TOKEN), 60).token_ok(TOKEN + "x")
+    runs.close()
 
 
 @pytest.mark.parametrize("host,allowed", [

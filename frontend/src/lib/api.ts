@@ -1,4 +1,4 @@
-import type { ApiError, DocumentList, SavedRun, StoredDocument, StreamEvent } from "./types";
+import type { Account, ApiError, AuditEvent, DocumentList, Me, Role, SavedRun, StoredDocument, StreamEvent } from "./types";
 
 // The default uses the page's own host name. The session cookie is SameSite=Strict, so the page and the API
 // must share a host name: a page on localhost cannot use a cookie set by 127.0.0.1.
@@ -41,17 +41,34 @@ async function post<T>(path: string, body: object): Promise<T> {
   return (await postJson(path, body)).json();
 }
 
-/** Exchanges the API token for a session cookie. Throws RunError with invalid_token for a wrong token. */
-export const signIn = async (token: string) => void await postJson("/api/v1/session", { token });
+/** Exchanges the API token, or a username and password, for a session cookie. */
+export const signIn = async (credentials: { token: string } | { username: string; password: string }) =>
+  void await postJson("/api/v1/session", credentials);
 export const signOut = async () => void await request("/api/v1/session", { method: "DELETE" });
+export const signOutEverywhere = async () => void await postJson("/api/v1/session/revoke", {});
+export const changePassword = async (current_password: string, new_password: string) =>
+  void await postJson("/api/v1/me/password", { current_password, new_password });
 
 export async function getBackend() {
-  const [status, catalog] = await Promise.all([
+  const [status, catalog, me] = await Promise.all([
     get<SystemStatus>("/api/v1/system/status"),
     get<{ tools: ToolInfo[] }>("/api/v1/tools"),
+    get<Me>("/api/v1/me"),
   ]);
-  return { status, tools: catalog.tools };
+  return { status, tools: catalog.tools, me };
 }
+
+const send = (method: string, path: string, body?: object) => request(path, {
+  method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body && JSON.stringify(body),
+});
+
+export const listUsers = async () => (await get<{ users: Account[] }>("/api/v1/users")).users;
+export const createUser = async (username: string, password: string, role: Role) =>
+  (await send("POST", "/api/v1/users", { username, password, role })).json() as Promise<Account>;
+export const updateUser = async (id: string, change: { role?: Role; disabled?: boolean; password?: string }) =>
+  (await send("PATCH", `/api/v1/users/${encodeURIComponent(id)}`, change)).json() as Promise<Account>;
+export const deleteUser = async (id: string) => void await send("DELETE", `/api/v1/users/${encodeURIComponent(id)}`);
+export const getAudit = async () => (await get<{ events: AuditEvent[] }>("/api/v1/audit?limit=50")).events;
 
 export const startRun = (objective: string, maxTasks: number) =>
   post<SavedRun>("/api/v1/runs", { objective, max_tasks: maxTasks });

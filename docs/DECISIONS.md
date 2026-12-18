@@ -24,6 +24,16 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 029 · Accounts, roles and revocable sessions
+
+The owner chose accounts with roles, which reverses the "no accounts" part of decision 020. The API token stays: scripts and the deploy checks use it, and it acts as an admin without an account, so a lost admin password can never lock the owner out.
+
+Three roles, each including the last: viewer reads, operator runs research and manages documents, admin manages accounts and reads the audit log. Every route names its least role through a dependency, and a test walks the routers to fail on a route without one. The boundary only finds who is calling. Runs and documents stay shared, not owned per account: one machine, one team.
+
+Sessions moved to the server. The signed-expiry cookie of 020 could not be ended before it expired; a random value stored as a SHA-256 hash can be. Sign-out, "sign out everywhere", a disabled account, a role change and a password change all end sessions at once. Passwords use scrypt from the standard library, so no new dependency. An unknown username still runs one scrypt check, so timing does not reveal which names exist.
+
+The audit log lives in the run database, capped at `ORCHIRAA_AUDIT_MAX_EVENTS`, and follows the logging rule: metadata only. API docs follow `ORCHIRAA_ENVIRONMENT`: open in development, off in production, with `admin` as an option; compose sets production. Security headers come from the boundary for the API and from `next.config.ts` for the dashboard. Next.js inlines its startup scripts, so the dashboard's CSP needs `'unsafe-inline'` for scripts; a nonce-based policy would need dynamic rendering. CI audits the Python lock file and npm packages on every push.
+
 ## 028 · Documents and run memory as read-only research tools
 
 The owner chose uploaded documents, embeddings from the configured provider stored in the existing SQLite file, recall of earlier saved runs as memory, and retrieval as tools rather than text added to every prompt.

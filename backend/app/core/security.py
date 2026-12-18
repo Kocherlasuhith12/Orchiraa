@@ -1,16 +1,34 @@
 import hmac
-from hashlib import sha256
-from time import time
+from dataclasses import dataclass
+from uuid import UUID
 
 from pydantic import SecretStr
 
 COOKIE = "orchiraa_session"
-# These paths answer without credentials. The sign-in route checks the token itself.
-OPEN_PATHS = frozenset({"/health", "/docs", "/docs/oauth2-redirect", "/openapi.json", "/api/v1/session"})
+# These paths answer without credentials. The sign-in route checks credentials itself.
+OPEN_PATHS = frozenset({"/health", "/api/v1/session"})
+DOC_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/openapi.json"})
+
+
+@dataclass(frozen=True)
+class Principal:
+    """Who sent a request. The API token is an administrator without an account."""
+
+    kind: str
+    role: str
+    user_id: UUID | None = None
+    username: str | None = None
+
+    @property
+    def actor(self) -> str:
+        return self.username if self.username else "api-token"
+
+
+TOKEN_PRINCIPAL = Principal(kind="token", role="admin")
 
 
 class Credentials:
-    """Checks the owner token and the session cookies derived from it."""
+    """Checks the owner token in constant time."""
 
     def __init__(self, token: SecretStr, session_seconds: int):
         self.key = token.get_secret_value().encode()
@@ -22,16 +40,3 @@ class Credentials:
     def bearer_ok(self, header: str | None) -> bool:
         scheme, _, value = (header or "").partition(" ")
         return scheme.lower() == "bearer" and self.token_ok(value.strip())
-
-    def issue(self) -> str:
-        """A session value carries its expiry and a signature, so it survives restarts until it expires."""
-        expires = str(int(time()) + self.session_seconds)
-        return f"{expires}.{self._sign(expires)}"
-
-    def session_ok(self, value: str | None) -> bool:
-        expires, _, signature = (value or "").partition(".")
-        return (expires.isdecimal() and len(expires) < 16 and int(expires) > time()
-                and hmac.compare_digest(signature, self._sign(expires)))
-
-    def _sign(self, expires: str) -> str:
-        return hmac.new(self.key, b"session:" + expires.encode(), sha256).hexdigest()

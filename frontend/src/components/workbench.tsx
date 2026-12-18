@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { cancelRun, followRun, getBackend, getRun, listRuns, RunError, signIn, signOut, startRun, type SystemStatus, type ToolInfo } from "@/lib/api";
+import { cancelRun, followRun, getBackend, getRun, listRuns, RunError, signIn, signOut, signOutEverywhere, startRun, type SystemStatus, type ToolInfo } from "@/lib/api";
 import { agentLabel, initialRun, reducer, seconds, tokens } from "@/lib/run";
-import type { ApiError, SavedRun } from "@/lib/types";
+import { can, type ApiError, type Me, type SavedRun } from "@/lib/types";
+import { Audit, Password, Users } from "./admin";
 import { Documents } from "./documents";
 import { Flow } from "./flow";
 import { EvidenceList, Failure, Plan, ReportView, SavedRuns, Steps } from "./results";
@@ -14,7 +15,7 @@ const EXAMPLES = [
   { label: "Two tasks", tasks: 2, text: "Task 1: use the calculator to add 148 and 257. Task 2: search Wikipedia for FastAPI and report one detail from the excerpt." },
 ];
 
-type Backend = { status: SystemStatus; tools: ToolInfo[] } | "checking" | "offline" | "locked";
+type Backend = { status: SystemStatus; tools: ToolInfo[]; me: Me } | "checking" | "offline" | "locked";
 
 function backendText(backend: Backend) {
   if (backend === "checking") return "Checking the backend";
@@ -34,7 +35,10 @@ function errorDetail(error: unknown): ApiError {
 const needsSignIn = (error: unknown) => error instanceof RunError && error.detail.code === "authentication_required";
 
 function SignIn() {
+  const [byToken, setByToken] = useState(false);
   const [token, setToken] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -43,24 +47,40 @@ function SignIn() {
     setBusy(true);
     setProblem("");
     try {
-      await signIn(token.trim());
+      await signIn(byToken ? { token: token.trim() } : { username: username.trim(), password });
       // A fresh load reads the backend and reopens the run in the address.
       window.location.reload();
     } catch (error) {
-      setProblem(error instanceof RunError && error.detail.code === "invalid_token"
-        ? "That token is not correct." : errorDetail(error).message);
+      const code = error instanceof RunError ? error.detail.code : "";
+      setProblem(code === "invalid_token" ? "That token is not correct."
+        : code === "invalid_credentials" ? "That username or password is not correct." : errorDetail(error).message);
       setBusy(false);
     }
   }
 
+  const ready = byToken ? !!token.trim() : !!username.trim() && !!password;
   return (
     <form onSubmit={submit} className="flex max-w-[40rem] flex-col gap-3 bg-panel p-5">
-      <label htmlFor="token" className="text-lg font-bold">Access token</label>
-      <p className="text-soft">Use the ORCHIRAA_API_TOKEN value from the backend&apos;s .env file.</p>
-      <input id="token" type="password" autoComplete="current-password" required value={token}
-        onChange={(event) => setToken(event.target.value)} />
+      <h2 className="text-lg font-bold">Sign in</h2>
+      {byToken ? <>
+        <label htmlFor="token">Access token</label>
+        <p className="text-soft">Use the ORCHIRAA_API_TOKEN value from the backend&apos;s .env file. It signs in as an admin.</p>
+        <input id="token" type="password" autoComplete="current-password" value={token}
+          onChange={(event) => setToken(event.target.value)} />
+      </> : <>
+        <label htmlFor="username">Username</label>
+        <input id="username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} />
+        <label htmlFor="password">Password</label>
+        <input id="password" type="password" autoComplete="current-password" value={password}
+          onChange={(event) => setPassword(event.target.value)} />
+      </>}
       {problem && <p role="alert">{problem}</p>}
-      <button type="submit" className="primary self-start" disabled={busy || !token.trim()}>Sign in</button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" className="primary" disabled={busy || !ready}>Sign in</button>
+        <button type="button" className="quiet" onClick={() => { setByToken(!byToken); setProblem(""); }}>
+          {byToken ? "Use a username and password" : "Use the access token"}
+        </button>
+      </div>
     </form>
   );
 }
@@ -88,6 +108,9 @@ export function Workbench() {
   const [backend, setBackend] = useState<Backend>("checking");
   const controller = useRef<AbortController | null>(null);
   const running = run.phase === "running";
+  const me = typeof backend === "object" ? backend.me : null;
+  // The backend refuses these actions anyway. The page only avoids offering them.
+  const operate = !me || can(me, "operator");
 
   /** Shows one run from its first event. Leaving an earlier run does not stop it. */
   const show = useCallback(async (find: () => Promise<SavedRun>) => {
@@ -171,12 +194,18 @@ export function Workbench() {
         <h1 className="text-2xl font-bold">Orchiraa</h1>
         <div className="flex flex-wrap items-center gap-x-4">
           <p className="text-soft" data-testid="backend">{backendText(backend)}</p>
-          {typeof backend === "object" && (
+          {typeof backend === "object" && <>
+            <p data-testid="account">{backend.me.username ?? "Access token"}, {backend.me.role}</p>
             <button type="button" className="quiet"
               onClick={() => signOut().then(() => window.location.reload(), () => setNotice("Sign out failed."))}>
               Sign out
             </button>
-          )}
+            <button type="button" className="quiet"
+              onClick={() => signOutEverywhere().then(() => window.location.reload(),
+                () => setNotice("Signing out everywhere failed."))}>
+              Sign out everywhere
+            </button>
+          </>}
         </div>
       </header>
 
@@ -204,10 +233,13 @@ export function Workbench() {
             </select>
             {/* Separate keys stop a double click on Run from landing on a reused Cancel button. */}
             {running
-              ? <button key="cancel" type="button" className="primary ml-auto" disabled={!runId} onClick={cancel}>Cancel</button>
-              : <button key="run" type="submit" className="primary ml-auto" disabled={!objective.trim()}>Run research</button>}
+              ? <button key="cancel" type="button" className="primary ml-auto" disabled={!runId || !operate} onClick={cancel}>Cancel</button>
+              : <button key="run" type="submit" className="primary ml-auto" disabled={!objective.trim() || !operate}>Run research</button>}
           </div>
-          <p className="text-soft">Parts of the objective beyond the task limit are left out.</p>
+          <p className="text-soft">
+            {operate ? "Parts of the objective beyond the task limit are left out."
+              : "Your account can read runs. Ask an admin for the operator role to start them."}
+          </p>
           {notice && <p role="alert">{notice}</p>}
         </form>
 
@@ -248,8 +280,14 @@ export function Workbench() {
       </Panel>
 
       <Panel title="Documents and memory">
-        <Documents version={`${runId}-${run.phase}`} />
+        <Documents version={`${runId}-${run.phase}`} editable={operate} />
       </Panel>
+
+      {me?.kind === "user" && <Panel title="Your password"><Password me={me} /></Panel>}
+      {me && can(me, "admin") && <>
+        <Panel title="Accounts"><Users /></Panel>
+        <Panel title="Audit log"><Audit /></Panel>
+      </>}
       </>}
     </main>
   );

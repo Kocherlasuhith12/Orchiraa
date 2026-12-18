@@ -29,6 +29,13 @@ const runs = new Map();
 const documents = new Map();
 const TOKEN = "mock-token-for-browser-tests-0123456789";
 let session = "";
+let me = null;
+// One viewer exists from the start, like an account an admin made earlier.
+const accounts = new Map([["v1", { user_id: "v1", username: "vera", password: "viewer-password", role: "viewer",
+  disabled: false, created_at: "2026-12-18T00:00:00Z" }]]);
+const audit = [];
+const record = (event, target) => audit.push({ id: audit.length + 1, at: new Date().toISOString(), event,
+  outcome: "success", actor: me?.username ?? "api-token", client: "127.0.0.1", request_id: ID, target, detail: null });
 
 function createRun(objective, max_tasks) {
   const run = {
@@ -106,7 +113,7 @@ createServer(async (request, response) => {
   response.setHeader("Access-Control-Allow-Origin", request.headers.origin ?? "*");
   response.setHeader("Access-Control-Allow-Credentials", "true");
   response.setHeader("Access-Control-Allow-Headers", "Content-Type");
-  response.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE");
+  response.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE");
   if (request.method === "OPTIONS") return response.end();
 
   const json = (status, body) => {
@@ -118,16 +125,60 @@ createServer(async (request, response) => {
   let raw = "";
   for await (const chunk of request) raw += chunk;
   if (url.pathname === "/api/v1/session") {
+    const body = request.method === "POST" ? JSON.parse(raw) : {};
     if (request.method === "DELETE") session = "";
-    else if (JSON.parse(raw).token === "locked") return refuse(429, "too_many_attempts", "Too many wrong tokens. Wait before trying again.");
-    else if (JSON.parse(raw).token !== TOKEN) return refuse(401, "invalid_token", "The access token is not correct.");
-    else session = randomUUID();
+    else if (body.token === "locked") return refuse(429, "too_many_attempts", "Too many wrong tokens. Wait before trying again.");
+    else if (body.username !== undefined) {
+      const account = [...accounts.values()].find((item) => item.username === body.username);
+      if (!account || account.password !== body.password || account.disabled) {
+        return refuse(401, "invalid_credentials", "The username or password is not correct.");
+      }
+      session = randomUUID();
+      me = { kind: "user", user_id: account.user_id, username: account.username, role: account.role };
+    } else if (body.token !== TOKEN) return refuse(401, "invalid_token", "The access token is not correct.");
+    else {
+      session = randomUUID();
+      me = { kind: "token", user_id: null, username: null, role: "admin" };
+    }
     response.writeHead(204, { "Set-Cookie": `session=${session}; HttpOnly; SameSite=Strict; Path=/` });
     return response.end();
   }
   if (!session || !(request.headers.cookie ?? "").includes(`session=${session}`)) {
     return refuse(401, "authentication_required", "Sign in or send the API token.");
   }
+  const forbidden = () => refuse(403, "forbidden", "Your role does not allow this action.");
+  if (url.pathname === "/api/v1/me") return json(200, me);
+  if (url.pathname === "/api/v1/session/revoke") {
+    session = "";
+    response.writeHead(204);
+    return response.end();
+  }
+  if (url.pathname.startsWith("/api/v1/users") || url.pathname === "/api/v1/audit") {
+    if (me.role !== "admin") return forbidden();
+    if (url.pathname === "/api/v1/audit") return json(200, { events: audit.slice().reverse() });
+    const id = url.pathname.split("/")[4];
+    const shown = (item) => ({ ...item, password: undefined });
+    if (request.method === "GET") return json(200, { users: [...accounts.values()].map(shown) });
+    if (request.method === "POST") {
+      const { username, password, role } = JSON.parse(raw);
+      if (password.length < 12) return refuse(422, "weak_password", "Use a password of 12 to 256 characters that differs from the username.");
+      const item = { user_id: randomUUID(), username, password, role, disabled: false, created_at: new Date().toISOString() };
+      accounts.set(item.user_id, item);
+      record("user.created", item.user_id);
+      return json(201, item);
+    }
+    const item = accounts.get(id);
+    if (!item) return refuse(404, "user_not_found", "No account has this ID.");
+    if (request.method === "DELETE") {
+      accounts.delete(id);
+      response.writeHead(204);
+      return response.end();
+    }
+    Object.assign(item, JSON.parse(raw));
+    record("user.updated", id);
+    return json(200, item);
+  }
+  if (me.role === "viewer" && request.method !== "GET") return forbidden();
   if (url.pathname === "/api/v1/system/status") {
     return json(200, { model: "mock:4b", provider_status: "available", model_status: "installed" });
   }

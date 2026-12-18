@@ -1,3 +1,17 @@
+# Phase 08 · Security and accounts · 0.11.0
+
+## Accounts, sessions, audit and headers · 2026-12-18
+
+See decision 029. New: `api/access.py`, `api/accounts.py`, `core/passwords.py`, `storage/accounts.py`, `schemas/accounts.py`, the dashboard's sign-in form, Accounts, Audit log and password panels, and a CI audit job. Schema version 4. No new runtime dependency.
+
+| Check | Result |
+| --- | --- |
+| Backend suite | 290 passed, 6 live skipped. `test_accounts.py`, 14 tests: every route has a role, role matrix, session revocation on sign-out, sign-out everywhere, role change, disable and password change, password rules and lockout, audit content and secrecy, audit cap, headers, five docs configurations, migration from version 3 |
+| Dashboard | typecheck and lint clean, 16 browser tests passed, 2 new: a viewer cannot run or upload; an admin adds an account, changes its role and sees the audit log. The browser tests run the production build with the new CSP |
+| Dependency audits | pip-audit 2.10.1 on the lock file: no known vulnerabilities. `npm audit`: 0 |
+
+Not checked yet: the CI audit job on GitHub, and the deployed containers with production docs off.
+
 # Phase 07 · Documents and memory · 0.10.0
 
 ## Documents and run memory · 2026-12-18

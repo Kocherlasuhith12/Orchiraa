@@ -18,6 +18,9 @@ services:
       ORCHIRAA_CORS_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000"]'
       # Empty means no telemetry. With the telemetry profile, set it to http://jaeger:4318 in .env.
       ORCHIRAA_OTEL_ENDPOINT: ${ORCHIRAA_OTEL_ENDPOINT:-}
+      # Containers are the deployed copy: API docs stay off unless ORCHIRAA_API_DOCS=admin is set in .env.
+      ORCHIRAA_ENVIRONMENT: ${ORCHIRAA_ENVIRONMENT:-production}
+      ORCHIRAA_API_DOCS: ${ORCHIRAA_API_DOCS:-}
     extra_hosts:
       # Docker Desktop defines this name already. Linux engines need the mapping.
       - host.docker.internal:host-gateway

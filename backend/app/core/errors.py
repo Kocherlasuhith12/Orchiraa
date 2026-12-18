@@ -143,6 +143,20 @@ class KnowledgeError(AppError):
         self.status_code, self.message = self.MESSAGES[code]
 
 
+class AuthError(AppError):
+    MESSAGES = {
+        "forbidden": (403, "Your role does not allow this action."),
+        "invalid_credentials": (401, "The username or password is not correct."),
+        "username_taken": (409, "Another account already uses this username."),
+        "user_not_found": (404, "No account has this ID."),
+        "weak_password": (422, "Use a password of 12 to 256 characters that differs from the username."),
+    }
+
+    def __init__(self, code: str):
+        self.code = code
+        self.status_code, self.message = self.MESSAGES[code]
+
+
 class ProviderFailure(AppError):
     status_code = 502
     code = "provider_failure"

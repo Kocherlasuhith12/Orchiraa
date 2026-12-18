@@ -4,7 +4,7 @@
 
 **Multiple Agents. One Intelligence.**
 
-Orchiraa 0.10.0 lets research cite documents you upload and recall the reports of earlier runs. It runs on Ollama or any local server with the OpenAI chat completions API, reports the tokens each run used as the provider measured them, and can send OpenTelemetry traces to a local Jaeger. It requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local inference with read-only tools and returns the captured evidence alongside the report.
+Orchiraa 0.11.0 adds accounts with viewer, operator and admin roles, revocable sessions and an audit log. It lets research cite documents you upload and recall the reports of earlier runs. It runs on Ollama or any local server with the OpenAI chat completions API, reports the tokens each run used as the provider measured them, and can send OpenTelemetry traces to a local Jaeger. It requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local inference with read-only tools and returns the captured evidence alongside the report.
 
 ## Start from the folder open in Antigravity
 
@@ -137,6 +137,18 @@ ORCHIRAA_THINKING_MODE=off
 
 Restart the backend, or redeploy. `/api/v1/system/status` then reports `openai_compatible`. From a container, use `http://host.docker.internal:<port>/v1`. Structured steps ask the server for JSON-schema output (`response_format` with `json_schema`), so the server must support it. LM Studio, llama.cpp's server, vLLM and Ollama do. Thinking models such as qwen3 think by default and can spend the whole token budget before answering. `ORCHIRAA_THINKING_MODE=off` sends `reasoning_effort: "none"` to stop that. Leave it at `auto` for a server that rejects that value.
 
+## Accounts and roles
+
+The access token always works and acts as an admin. To add people, sign in to the dashboard with the token ("Use the access token"), then add accounts in the Accounts panel:
+
+* **viewer** reads runs, documents and status.
+* **operator** also runs research and uploads or deletes documents.
+* **admin** also manages accounts and reads the audit log.
+
+Changing an account's role, password or disabled state signs it out everywhere, so the change applies at once. "Sign out everywhere" in the header ends all your own sessions. Each account can change its own password. The Audit log panel shows sign-ins, failures, denied actions, account changes, runs and document changes, without any passwords, tokens or content.
+
+API docs at `/docs` are open while `ORCHIRAA_ENVIRONMENT=development`, the default outside Docker. Compose sets `production`, which turns them off. Set `ORCHIRAA_API_DOCS=admin` to show them to signed-in admins only, or `off` anywhere. `public` is refused in production.
+
 ## Documents and run memory
 
 Off until an embedding model is set. Pull one and add it to `.env`, then restart or redeploy:
@@ -204,6 +216,9 @@ Process environment variables take precedence over root `.env`. Copy the example
 | ORCHIRAA_SIGN_IN_ATTEMPTS | 5 | Wrong tokens per client before a lockout, 1–100 |
 | ORCHIRAA_SIGN_IN_WINDOW_MINUTES | 15 | Period for counting wrong tokens, and the lockout length, 1–1440 |
 | ORCHIRAA_RUNS_MAX_SAVED | 100 | Newest runs kept, 1–1000. Older finished runs are removed |
+| ORCHIRAA_ENVIRONMENT | development | `development` or `production`. Compose sets `production`. Decides the API docs default |
+| ORCHIRAA_API_DOCS | from the environment | `public`, `admin` or `off`. Unset: `public` in development, `off` in production |
+| ORCHIRAA_AUDIT_MAX_EVENTS | 10000 | Audit events kept, 100–1000000 |
 | ORCHIRAA_EMBED_MODEL | none | Embedding model on the configured provider, such as nomic-embed-text. Unset turns documents and memory off |
 | ORCHIRAA_KNOWLEDGE_MAX_UPLOAD_BYTES | 2097152 | Largest upload, 1 KiB–8 MiB |
 | ORCHIRAA_KNOWLEDGE_MAX_DOCUMENTS | 200 | Documents and memories kept, 1–2000 |
@@ -240,7 +255,7 @@ Phase 1.1 passed 47 offline tests, with the live test skipped. Three live HTTP r
 
 ## Continuous integration
 
-[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push to main, every pull request, and on demand. The backend job installs from the lock file and runs `pip check` and the offline tests on Windows and Linux. The dashboard job runs typecheck, lint and the browser tests against the mock backend on Linux. The image job builds both containers, starts them with the compose hardening and a throwaway token, and checks health and the 401 for a missing token. Live tests stay skipped, because CI has no Ollama. Each run has read-only repository access and no secrets. Actions are pinned to commit hashes.
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push to main, every pull request, and on demand. The backend job installs from the lock file and runs `pip check` and the offline tests on Windows and Linux. The dashboard job runs typecheck, lint and the browser tests against the mock backend on Linux. The image job builds both containers, starts them with the compose hardening and a throwaway token, and checks health, the 401 for a missing token, hidden docs in production and the security headers. The audit job runs pip-audit on the Python lock file and `npm audit --audit-level=high`, and fails on known vulnerabilities. Live tests stay skipped, because CI has no Ollama. Each run has read-only repository access and no secrets. Actions are pinned to commit hashes.
 
 ## Dependencies
 

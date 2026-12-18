@@ -9,6 +9,7 @@
 | 5 · Operator and user experience | Stable step events and access model | Antigravity implements Next.js, TypeScript, Tailwind, shadcn/ui and React Flow. A user can follow live progress, inspect failed steps and approve an action. Browser tests exercise reconnect and error states |
 | 6 · Operational readiness | Tested workflows, state and UI contracts | Complete in 0.9.0. Saved runs, token authentication, rate limits, CI, containers, deployment with rollback, provider switching, token accounting and OpenTelemetry (decisions 019–027) |
 | 7 · Documents and memory | Saved runs and the research tool boundary | 0.10.0. Uploaded documents and recall of earlier runs as read-only research tools, with embeddings in the run database (decision 028). Verify a live run that cites a document and a later recall |
+| 8 · Security and accounts | Saved runs and token authentication | 0.11.0. Accounts with viewer, operator and admin roles, server-side revocable sessions, an audit log, security headers, API docs by environment, and dependency audits in CI (decision 029) |
 
 ## Recommended next increment
 

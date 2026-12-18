@@ -7,7 +7,7 @@ import type { DocumentList, StoredDocument } from "@/lib/types";
 const message = (error: unknown) =>
   error instanceof RunError ? error.detail.message : "The page could not read the backend's answer.";
 
-function Row({ item, onDelete }: { item: StoredDocument; onDelete: (item: StoredDocument) => void }) {
+function Row({ item, onDelete }: { item: StoredDocument; onDelete?: (item: StoredDocument) => void }) {
   const kind = item.kind === "run" ? "Earlier run" : item.media_type === "application/pdf" ? "PDF" : "Text";
   return (
     <li className="flex items-center gap-3 py-2">
@@ -16,15 +16,17 @@ function Row({ item, onDelete }: { item: StoredDocument; onDelete: (item: Stored
         {kind}, {item.chunk_count} {item.chunk_count === 1 ? "passage" : "passages"}
         {!item.searchable && ", other embedding model"}
       </span>
-      <button type="button" className="quiet" aria-label={`Delete ${item.title}`} onClick={() => onDelete(item)}>
-        Delete
-      </button>
+      {onDelete && (
+        <button type="button" className="quiet" aria-label={`Delete ${item.title}`} onClick={() => onDelete(item)}>
+          Delete
+        </button>
+      )}
     </li>
   );
 }
 
 /** Uploaded documents and run memories. `version` changes when a run ends, which may add a memory. */
-export function Documents({ version }: { version: string }) {
+export function Documents({ version, editable = true }: { version: string; editable?: boolean }) {
   const [list, setList] = useState<DocumentList>();
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
@@ -71,27 +73,27 @@ export function Documents({ version }: { version: string }) {
   const memories = list.documents.filter((item) => item.kind === "run");
   return (
     <div className="space-y-4">
-      <form onSubmit={upload} className="flex flex-wrap items-center gap-3">
+      {editable && <form onSubmit={upload} className="flex flex-wrap items-center gap-3">
         <input ref={input} type="file" accept=".txt,.md,.markdown,.pdf,text/plain,text/markdown,application/pdf"
           aria-label="Document file" disabled={busy}
           onChange={(event) => { setFile(event.target.files?.[0] ?? null); setTitle(event.target.files?.[0]?.name ?? ""); }} />
         <input type="text" aria-label="Document title" placeholder="Title" maxLength={200} value={title}
           disabled={busy || !file} onChange={(event) => setTitle(event.target.value)} />
         <button type="submit" className="primary" disabled={busy || !file}>{busy ? "Reading" : "Upload"}</button>
-      </form>
+      </form>}
       {problem && <p role="alert">{problem}</p>}
       <p className="text-soft">
         Research can search these with the document tools. Text, Markdown and text PDFs. Embedded by {list.embed_model}.
       </p>
       {uploads.length > 0
         ? <ul className="divide-y divide-line" aria-label="Documents">{uploads.map((item) =>
-            <Row key={item.document_id} item={item} onDelete={remove} />)}</ul>
+            <Row key={item.document_id} item={item} onDelete={editable ? remove : undefined} />)}</ul>
         : <p className="text-soft">No documents yet.</p>}
       {memories.length > 0 && (
         <>
           <h3 className="font-semibold">Remembered runs</h3>
           <ul className="divide-y divide-line" aria-label="Remembered runs">{memories.map((item) =>
-            <Row key={item.document_id} item={item} onDelete={remove} />)}</ul>
+            <Row key={item.document_id} item={item} onDelete={editable ? remove : undefined} />)}</ul>
         </>
       )}
     </div>

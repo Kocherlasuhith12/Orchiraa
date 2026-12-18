@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 
 class RunRequest(BaseModel):
@@ -12,8 +12,20 @@ class RunRequest(BaseModel):
 
 
 class SignIn(BaseModel):
+    """Either the API token, or a username and password."""
+
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-    token: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=256)]
+    token: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=256)] | None = None
+    username: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=64)] | None = None
+    password: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=256)] | None = None
+
+    @model_validator(mode="after")
+    def one_method(self):
+        by_token = self.token is not None and self.username is None and self.password is None
+        by_password = self.token is None and self.username is not None and self.password is not None
+        if not (by_token or by_password):
+            raise ValueError("Send a token, or a username and password")
+        return self
 
 
 class TokenUsage(BaseModel):

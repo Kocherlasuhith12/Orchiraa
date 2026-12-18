@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     sign_in_attempts: int = Field(default=5, ge=1, le=100)
     sign_in_window_minutes: int = Field(default=15, ge=1, le=1440)
     allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost", "::1"])
+    # development serves the API docs to anyone who can reach the port. production hides them by default.
+    environment: Literal["development", "production"] = "development"
+    # public, admin (signed-in administrators only) or off. Unset follows the environment.
+    api_docs: Literal["public", "admin", "off"] | None = None
+    audit_max_events: int = Field(default=10000, ge=100, le=1000000)
 
     # OTLP over HTTP, for example http://127.0.0.1:4318. Unset means no telemetry leaves the process.
     otel_endpoint: AnyHttpUrl | None = None
@@ -117,7 +122,7 @@ class Settings(BaseSettings):
             raise ValueError("Use a loopback or host.docker.internal URL for the OpenAI-compatible server")
         return value
 
-    @field_validator("otel_endpoint", "embed_model", mode="before")
+    @field_validator("otel_endpoint", "embed_model", "api_docs", mode="before")
     @classmethod
     def empty_means_off(cls, value):
         # Compose passes an unset variable as an empty string.
@@ -132,6 +137,18 @@ class Settings(BaseSettings):
                                                                               or value.query or value.fragment)))):
             raise ValueError("Use a loopback, host.docker.internal or jaeger origin for the OTLP endpoint")
         return value
+
+    @property
+    def docs_mode(self) -> str:
+        if self.api_docs is not None:
+            return self.api_docs
+        return "public" if self.environment == "development" else "off"
+
+    @model_validator(mode="after")
+    def production_docs_are_private(self):
+        if self.environment == "production" and self.api_docs == "public":
+            raise ValueError("ORCHIRAA_API_DOCS=public is refused in production. Use admin or off")
+        return self
 
     @model_validator(mode="after")
     def thinking_needs_ollama(self):

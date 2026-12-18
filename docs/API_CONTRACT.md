@@ -1,15 +1,37 @@
-# HTTP API · 0.10.0
+# HTTP API · 0.11.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless, except saved runs (0.6.0).
 
-## Authentication (0.7.0)
+## Authentication (0.7.0, accounts in 0.11.0)
 
-Every route except `GET /health`, `/docs` and `/openapi.json` needs credentials. Send one of:
+Every route except `GET /health` and `/api/v1/session` needs credentials. The API docs depend on `ORCHIRAA_API_DOCS`, below. Send one of:
 
-* `Authorization: Bearer <ORCHIRAA_API_TOKEN>`, for scripts.
+* `Authorization: Bearer <ORCHIRAA_API_TOKEN>`, for scripts. The token acts as an admin without an account.
 * The `orchiraa_session` cookie from `POST /api/v1/session`, for browsers.
 
-`POST /api/v1/session` takes `{"token": "..."}` as JSON. A correct token returns **204** and sets a session cookie: HttpOnly, SameSite=Strict, Path=/, for `ORCHIRAA_SESSION_HOURS` (default 12), and Secure over HTTPS. A wrong token returns **401** `invalid_token`. `DELETE /api/v1/session` returns **204** and clears the cookie. A session value holds its expiry and an HMAC signature made with the token. It stays valid across backend restarts until it expires. Changing the token ends all sessions.
+`POST /api/v1/session` takes `{"token": "..."}` or `{"username": "...", "password": "..."}` as JSON. Success returns **204** and sets a session cookie: HttpOnly, SameSite=Strict, Path=/, for `ORCHIRAA_SESSION_HOURS` (default 12), and Secure over HTTPS. A wrong token returns **401** `invalid_token`; a wrong username, password or a disabled account returns **401** `invalid_credentials`. Both count toward the sign-in lockout. Sessions are random values kept on the server as SHA-256 hashes, so they survive restarts and can be ended.
+
+| Route | Role | Result |
+| --- | --- | --- |
+| `DELETE /api/v1/session` | any | **204**. Ends this session on the server and clears the cookie |
+| `POST /api/v1/session/revoke` | viewer | Send `{}`. **204**. Ends every session of this account, or of the token |
+| `GET /api/v1/me` | viewer | `{"kind": "token"\|"user", "user_id", "username", "role"}` |
+| `POST /api/v1/me/password` | viewer, accounts only | `{"current_password", "new_password"}`. **204**. Ends all the account's sessions and signs this browser in again |
+| `GET /api/v1/users` | admin | `{"users": [{"user_id", "username", "role", "disabled", "created_at"}]}` |
+| `POST /api/v1/users` | admin | `{"username", "password", "role"}`. **201** with the account. **409** `username_taken`, case-insensitive |
+| `PATCH /api/v1/users/{user_id}` | admin | Any of `role`, `disabled`, `password`. Ends that account's sessions, so the change applies at once |
+| `DELETE /api/v1/users/{user_id}` | admin | **204**. **404** `user_not_found` |
+| `GET /api/v1/audit?limit=100&before=<id>` | admin | `{"events": [...]}`, newest first, limit 1–500 |
+
+Usernames are 3–64 letters, digits, dots, dashes or underscores. Passwords are 12–256 characters and differ from the username, else **422** `weak_password`. Passwords are stored as salted scrypt hashes.
+
+Roles, each including the one before: **viewer** reads runs, events, documents, tools and status. **operator** also starts and cancels runs, runs the model routes, and uploads or deletes documents. **admin** also manages accounts and reads the audit log. A role too low returns **403** `forbidden`. Every route declares its role, and a test fails if one does not.
+
+Audit events have `id, at, event, outcome (success|failure|denied), actor, client, request_id, target, detail`. Events: `sign_in`, `sign_out`, `sessions.revoked`, `authentication` (a wrong Bearer token), `access` (denied), `password.changed`, `user.created`, `user.updated`, `user.deleted`, `run.started`, `run.cancelled`, `document.uploaded`, `document.deleted`. They hold IDs, names, roles and counts, never passwords, tokens, objectives or document text. A failed sign-in names the account only when it exists. The oldest events go past `ORCHIRAA_AUDIT_MAX_EVENTS`.
+
+`ORCHIRAA_API_DOCS` is `public` (no sign-in), `admin` (administrators only: 401 without credentials, 403 for other roles) or `off` (404). Unset, it follows `ORCHIRAA_ENVIRONMENT`: `public` in `development`, `off` in `production`. `public` is refused in production. Docs settings change no API route.
+
+Every response carries `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy: same-site` and `Permissions-Policy`. `/api/` responses add `Cache-Control: no-store`, and HTTPS adds `Strict-Transport-Security`.
 
 Missing or wrong credentials return **401** `authentication_required` with `WWW-Authenticate: Bearer`. The backend checks credentials before reading the request body. A Host header whose name is not in `ORCHIRAA_ALLOWED_HOSTS` returns **400** `host_denied`, on every route. Browsers send credentials only from origins listed in `ORCHIRAA_CORS_ORIGINS`.
 

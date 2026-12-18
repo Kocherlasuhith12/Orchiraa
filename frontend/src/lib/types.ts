@@ -62,7 +62,19 @@ export type StoredDocument = {
 
 export type DocumentList = { enabled: boolean; embed_model: string | null; documents: StoredDocument[] };
 
-type Base ={ sequence: number; execution_id: string; timestamp: string };
+export type Role = "viewer" | "operator" | "admin";
+const RANK: Record<Role, number> = { viewer: 0, operator: 1, admin: 2 };
+export const can = (me: Me, role: Role) => RANK[me.role] >= RANK[role];
+
+export type Me = { kind: "token" | "user"; user_id: string | null; username: string | null; role: Role };
+export type Account = { user_id: string; username: string; role: Role; disabled: boolean; created_at: string };
+export type AuditEvent = {
+  id: number; at: string; event: string; outcome: "success" | "failure" | "denied";
+  actor: string | null; client: string | null; request_id: string | null; target: string | null;
+  detail: Record<string, unknown> | null;
+};
+
+type Base = { sequence: number; execution_id: string; timestamp: string };
 type StepFields = { agent_name: string; task_id?: number; model_calls: number; token_usage?: TokenUsage };
 
 export type StreamEvent = Base &

@@ -58,7 +58,7 @@ jobs:
         # A throwaway token: no secrets are needed and none are used.
         run: |
           docker run -d --name api --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
-            -v orchiraa-ci:/data -p 127.0.0.1:8000:8000 \
+            -v orchiraa-ci:/data -p 127.0.0.1:8000:8000 -e ORCHIRAA_ENVIRONMENT=production \
             -e ORCHIRAA_MODEL=qwen3:4b -e "ORCHIRAA_API_TOKEN=$(openssl rand -hex 32)" orchiraa-backend:ci
           docker run -d --name web --read-only --tmpfs /tmp --tmpfs /srv/.next/cache:uid=1000,gid=1000 \
             --cap-drop ALL --security-opt no-new-privileges:true -p 127.0.0.1:3000:3000 orchiraa-dashboard:ci
@@ -71,6 +71,34 @@ jobs:
           docker logs api; docker logs web; exit 1
       - name: Reject requests without the token
         run: test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/runs)" = 401
+      - name: Hide API docs in production and send security headers
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/openapi.json)" = 401
+          curl -sI http://127.0.0.1:8000/health | grep -qi '^x-frame-options: DENY'
+          curl -sI http://127.0.0.1:3000/ | grep -qi '^content-security-policy:'
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Python packages
+        # Checks the pinned lock file against the PyPI advisory database. Fails on any known vulnerability.
+        run: |
+          python -m pip install pip-audit==2.10.1
+          python -m pip_audit -r backend/requirements-win-py311.lock --no-deps --disable-pip --progress-spinner off
+      - name: npm packages
+        working-directory: frontend
+        run: npm audit --audit-level=high
 
   frontend:
     name: Dashboard

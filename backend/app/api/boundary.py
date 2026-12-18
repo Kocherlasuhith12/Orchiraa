@@ -17,7 +17,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.telemetry import trace
-from app.core.security import COOKIE, OPEN_PATHS
+from app.core.security import COOKIE, DOC_PATHS, OPEN_PATHS, TOKEN_PRINCIPAL
 from app.schemas.api import ErrorDetail, ErrorResponse
 from app.services.knowledge import UPLOAD_TYPES
 
@@ -27,6 +27,32 @@ logger = logging.getLogger("orchiraa.http")
 def error_response(status: int, code: str, message: str, request_id: UUID) -> JSONResponse:
     envelope = ErrorResponse(error=ErrorDetail(code=code, message=message, request_id=request_id))
     return JSONResponse(envelope.model_dump(mode="json"), status_code=status)
+
+
+# Swagger UI loads its script and styles from this CDN and runs one inline script.
+DOCS_POLICY = ("default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+               "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: "
+               "https://fastapi.tiangolo.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+# API answers are data, never pages: nothing may load, run or frame them.
+API_POLICY = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+
+def security_headers(path: str, https: bool) -> dict[str, str]:
+    headers = {
+        "Content-Security-Policy": DOCS_POLICY if path in DOC_PATHS else API_POLICY,
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Resource-Policy": "same-site",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    }
+    if path.startswith("/api/"):
+        # Answers can hold reports and account details, so no cache keeps them.
+        headers["Cache-Control"] = "no-store"
+    if https:
+        headers["Strict-Transport-Security"] = "max-age=31536000"
+    return headers
 
 
 class ApiCors(CORSMiddleware):
@@ -55,7 +81,10 @@ def register_handlers(app: FastAPI) -> None:
     async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
         message = "Supply a JSON object with one objective of 1 to 8000 characters."
         if request.url.path == "/api/v1/session":
-            message = "Supply a JSON object with one token."
+            message = "Supply a JSON object with one token, or a username and password."
+        elif request.url.path.startswith(("/api/v1/users", "/api/v1/me", "/api/v1/audit")):
+            message = ("Supply a username of 3 to 64 letters, digits, dots, dashes or underscores, a password of up to "
+                       "256 characters, a role of viewer, operator or admin, and query values within their limits.")
         if request.url.path in {"/api/v1/workflows/run", "/api/v1/workflows/supervised/run", "/api/v1/workflows/research/run",
                                 "/api/v1/workflows/research/stream", "/api/v1/runs"} and request.method == "POST":
             message = "Supply an objective of 1 to 8000 characters and optionally a positive integer max_tasks."
@@ -100,7 +129,10 @@ class RequestBoundary:
             if message["type"] == "http.response.start":
                 status = message["status"]
                 response_started = True
-                MutableHeaders(scope=message)["X-Request-ID"] = str(request_id)
+                outgoing = MutableHeaders(scope=message)
+                outgoing["X-Request-ID"] = str(request_id)
+                for name, value in security_headers(scope["path"], scope.get("scheme") == "https").items():
+                    outgoing.setdefault(name, value)
             await send(message)
 
         async def reject(status_code: int, code: str, detail: str, **extra: str) -> None:
@@ -125,7 +157,11 @@ class RequestBoundary:
                 await reject(429, "rate_limited", "Too many requests. Wait before trying again.",
                              **{"Retry-After": str(wait)})
                 return
-            if scope["path"] not in OPEN_PATHS:
+            accounts = getattr(state, "accounts", None)
+            # With docs off their routes do not exist, so they answer 404 like any unknown path.
+            docs = scope["path"] in DOC_PATHS and self.settings.docs_mode != "off"
+            principal = None
+            if scope["path"] not in OPEN_PATHS and not (docs and self.settings.docs_mode == "public"):
                 bearer = headers.get("authorization")
                 if bearer and (wait := state.sign_in_guard.wait(client)):
                     # A locked-out client cannot test tokens at all, not even a correct one.
@@ -134,15 +170,25 @@ class RequestBoundary:
                     return
                 # A Bearer header decides on its own, so a session cookie cannot cover for wrong guesses.
                 if bearer:
-                    allowed = state.credentials.bearer_ok(bearer)
-                    if not allowed:
+                    if state.credentials.bearer_ok(bearer):
+                        principal = TOKEN_PRINCIPAL
+                    else:
                         state.sign_in_guard.failed(client)
-                else:
-                    allowed = state.credentials.session_ok(cookie_parser(headers.get("cookie", "")).get(COOKIE))
-                if not allowed:
+                        if accounts:
+                            accounts.audit("authentication", "failure", client=client, request_id=request_id,
+                                           method="bearer")
+                elif accounts:
+                    principal = accounts.session(cookie_parser(headers.get("cookie", "")).get(COOKIE))
+                if principal is None:
                     await reject(401, "authentication_required", "Sign in or send the API token.",
                                  **{"WWW-Authenticate": "Bearer"})
                     return
+                if docs and principal.role != "admin":
+                    if accounts:
+                        accounts.audit("access", "denied", principal.actor, client, request_id, scope["path"])
+                    await reject(403, "forbidden", "Your role does not allow this action.")
+                    return
+            scope["state"]["principal"] = principal
             # Document uploads are raw files with their own size limit. Every other body is JSON.
             upload = scope["method"] == "POST" and scope["path"] == "/api/v1/documents"
             limit = self.settings.knowledge_max_upload_bytes if upload else self.settings.max_body_bytes
