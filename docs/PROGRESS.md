@@ -36,6 +36,8 @@ Then the other screens followed. On the live monitor, each stage on the map carr
 
 Pushed in `0f0381c`; its CI run was not checked. `deploy.ps1 -AllowDirty` deployed it as `0f0381c3f7b0-dirty-20261219013220`, with only the blank line in `backend/tests/test_live.py` uncommitted. It backed up 7 runs and exited 0. Signed in as the owner, the deployed live monitor showed the "add 2 + 3" run with the new status card, the agent icons and checks on the map, and "Choose tools" on one line.
 
+The owner asked that the landing page's "Start a research run" and "Open the dashboard" lead to sign-in, not straight into the app with a remembered session. Both now open the sign-in page with the destination as `next`. When a session already exists, that page names the account and offers "Continue" or "Use another account", which signs out and shows the form. A new browser test covers this; 23 browser tests passed.
+
 # Phase 09 · Product dashboard and workflow studio · 0.14.0
 
 ## Fewer model calls for simple questions · 2026-12-18

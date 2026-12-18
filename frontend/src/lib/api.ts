@@ -54,6 +54,7 @@ export const signIn = async (credentials: { token: string } | { username: string
 export const register = async (username: string, password: string) =>
   void await postJson("/api/v1/register", { username, password });
 export const getHealth = () => get<Health>("/health");
+export const getMe = () => get<Me>("/api/v1/me");
 export const signOut = async () => void await request("/api/v1/session", { method: "DELETE" });
 export const signOutEverywhere = async () => void await postJson("/api/v1/session/revoke", {});
 export const changePassword = async (current_password: string, new_password: string) =>

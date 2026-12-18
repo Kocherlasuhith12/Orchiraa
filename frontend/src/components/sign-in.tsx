@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { getHealth, register, RunError, signIn } from "@/lib/api";
+import { getHealth, getMe, register, RunError, signIn, signOut } from "@/lib/api";
+import type { Me } from "@/lib/types";
 import { Logo } from "./icons";
 
 // Only paths inside this site, so a crafted link cannot send a fresh session elsewhere.
@@ -32,8 +33,24 @@ export function SignInPage() {
   const [confirm, setConfirm] = useState("");
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  // An existing session is offered, not followed: the visitor chooses to continue or to switch accounts.
+  const [current, setCurrent] = useState<Me | null>(null);
 
-  useEffect(() => void getHealth().then((health) => setRegistration(health.registration), () => {}), []);
+  useEffect(() => {
+    getHealth().then((health) => setRegistration(health.registration), () => {});
+    getMe().then(setCurrent, () => {});
+  }, []);
+
+  async function switchAccount() {
+    setBusy(true);
+    try {
+      await signOut();
+      setCurrent(null);
+    } catch {
+      setProblem("Sign out failed. Try again.");
+    }
+    setBusy(false);
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -61,7 +78,16 @@ export function SignInPage() {
           <Logo size={40} />
           <span className="text-3xl font-bold">Orchiraa</span>
         </Link>
-        <div className="card space-y-3 p-6">
+        {current && (
+          <section className="card space-y-3 p-6" aria-label="Signed in">
+            <p>You are signed in as <strong className="break-all">{current.username ?? "the access token"}</strong>, {current.role}.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="primary flex-1" disabled={busy} onClick={() => router.replace(next)}>Continue</button>
+              <button type="button" className="quiet flex-1" disabled={busy} onClick={switchAccount}>Use another account</button>
+            </div>
+          </section>
+        )}
+        <div className={`card space-y-3 p-6 ${current ? "hidden" : ""}`}>
           {registration && (
             <div className="grid grid-cols-2 gap-1 rounded-lg bg-raised p-1" role="group" aria-label="Choose">
               {(["sign-in", "register"] as const).map((value) => (

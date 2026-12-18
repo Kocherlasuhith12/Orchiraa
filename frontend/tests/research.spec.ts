@@ -241,6 +241,26 @@ test("uploads, lists and deletes a document", async ({ page }) => {
   await expect(page.getByText("No documents yet.")).toBeVisible();
 });
 
+test("the landing page asks to sign in, and offers an existing session", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Open the dashboard" }).first().click();
+  await page.waitForURL(/\/sign-in\?next=%2Fdashboard/);
+  await signIn(page);
+  await page.waitForURL(/\/dashboard$/);
+  await page.goto("/");
+  await page.getByRole("link", { name: /Start a research run/ }).click();
+  await page.waitForURL(/\/sign-in\?next=%2Fplayground/);
+  const session = page.getByRole("region", { name: "Signed in" });
+  await expect(session).toContainText("You are signed in as the access token, admin.");
+  await session.getByRole("button", { name: "Continue" }).click();
+  await page.waitForURL(/\/playground$/);
+  await page.goto("/sign-in");
+  await page.getByRole("button", { name: "Use another account" }).click();
+  await expect(form(page)).toBeVisible();
+  await page.goto("/dashboard");
+  await page.waitForURL(/\/sign-in\?next=%2Fdashboard/);
+});
+
 test("a new visitor signs up with an email, then signs in with it", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /Multiple agents\./ })).toBeVisible();

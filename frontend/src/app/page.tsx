@@ -37,7 +37,7 @@ export default function Landing() {
         </Link>
         <nav aria-label="Start" className="flex flex-wrap items-center gap-2">
           <Link href="/sign-in" className="button-link quiet text-ink">Sign in</Link>
-          <Link href="/dashboard" className="button-link primary">Open the dashboard</Link>
+          <Link href="/sign-in?next=%2Fdashboard" className="button-link primary">Open the dashboard</Link>
         </nav>
       </header>
 
@@ -53,7 +53,7 @@ export default function Landing() {
               your own model server, and every step stays traceable.
             </p>
             <div className="flex flex-wrap gap-3">
-              <Link href="/playground" className="button-link primary">
+              <Link href="/sign-in?next=%2Fplayground" className="button-link primary">
                 Start a research run <Icon name="arrow" />
               </Link>
               <Link href="/sign-in" className="button-link quiet text-ink">Sign in or create an account</Link>
@@ -130,7 +130,7 @@ export default function Landing() {
             <h2 className="text-2xl font-bold">Ready to research?</h2>
             <p className="text-soft">Sign in, write an objective and watch the agents work.</p>
           </div>
-          <Link href="/dashboard" className="button-link primary">Open the dashboard <Icon name="arrow" /></Link>
+          <Link href="/sign-in?next=%2Fdashboard" className="button-link primary">Open the dashboard <Icon name="arrow" /></Link>
         </section>
       </main>
     </div>
