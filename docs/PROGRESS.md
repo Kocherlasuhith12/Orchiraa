@@ -1,5 +1,18 @@
 # Phase 06 · Operational readiness · 0.8.0
 
+## Continuous integration · 2026-12-18
+
+See decision 022. The workflow in `.github/workflows/ci.yml` was pushed in `de7cbe9`. Its first run, [50255247641](https://github.com/Kocherlasuhith12/Orchiraa/actions/runs/50255247641), passed every job without changes.
+
+| Job | Result | Duration |
+| --- | --- | --- |
+| Backend (windows-latest) | success | 65 s |
+| Backend (ubuntu-latest) | success | 20 s |
+| Dashboard | success | 80 s |
+
+The run used Python 3.11 and Node 24. Live Ollama and external search tests are skipped in CI. No secrets are configured.
+
+
 ## Rate limits · 2026-12-18
 
 See decision 021. Starting tree: `1a2d36b`.
