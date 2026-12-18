@@ -10,8 +10,10 @@ See decision 028. New: `providers/embeddings.py`, `storage/knowledge.py`, `servi
 | Affected backend files (knowledge, runs, research, api, config, stream) | 145 passed. The full suite was not rerun |
 | Dashboard | typecheck and lint clean, 14 browser tests passed, 1 new |
 | Live, qwen3:4b and nomic-embed-text | Upload of one memo, then a saved run. The model chose `document_search`, the report cited the memo's figure, basis `stored_document_assisted_analysis`. 7 model calls, 111 s, 2,482 tokens. The run was remembered, and memory search found it |
+| Live PDF run | A memo printed to PDF by Edge was uploaded, then a saved run on Ollama chose `document_search` and the report cited the memo's 12,400 orders per hour. 136 s |
+| Live OpenAI-compatible embeddings, via Ollama's `/v1` | The same PDF was uploaded and found by search. No research run on this provider |
 
-Not done: a deploy of 0.10.0, a live check of the OpenAI-compatible embeddings route, and a run with a PDF on the live model.
+`deploy.ps1` deployed `651509d` and exited 0. It backed up 5 runs, and all 5 remained after the upgrade to schema version 3. Documents stay off in the containers until `ORCHIRAA_EMBED_MODEL` is set in `.env`.
 
 # Phase 06 · Operational readiness · 0.9.0
 
