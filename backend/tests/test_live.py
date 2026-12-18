@@ -1,3 +1,4 @@
+import asyncio
 from uuid import UUID
 
 import httpx
@@ -81,6 +82,43 @@ async def test_live_research_calculation():
     # Ollama reports token counts on every reply.
     assert run["token_usage"]["reported_calls"] == run["model_calls"] and run["token_usage"]["output_tokens"] > 0
     print({k: run[k] for k in ("model_calls", "tool_calls", "steps_executed", "duration_ms", "token_usage")})
+
+
+@pytest.mark.live
+@pytest.mark.anyio
+async def test_live_template_run_waits_for_approval():
+    from test_stream import parse
+    app = create_app()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test",
+                                     headers=AUTH, timeout=None) as client:
+            template = await client.post("/api/v1/templates", json={
+                "name": "Live approval", "description": "Arithmetic", "objective": "Calculate", "max_tasks": 1,
+                "tools": ["calculator"], "max_revisions": 1, "approval": "always"})
+            assert template.status_code == 201, template.text
+            started = await client.post("/api/v1/runs", json={
+                "objective": "Use the calculator to multiply 17 by 23. Report the product.",
+                "template_id": template.json()["template_id"]})
+            assert started.status_code == 202, started.text
+            run_id = started.json()["run_id"]
+            async with asyncio.timeout(600):
+                while not (waiting := (await client.get(
+                        "/api/v1/approvals", params={"status": "pending"})).json()["approvals"]):
+                    assert (await client.get(f"/api/v1/runs/{run_id}")).json()["status"] == "running"
+                    await asyncio.sleep(1)
+            request, = waiting
+            assert request["run_id"] == run_id and {c["tool_name"] for c in request["calls"]} == {"calculator"}
+            decided = await client.post(f"/api/v1/approvals/{request['approval_id']}", json={"decision": "approve"})
+            assert decided.json()["status"] == "approved", decided.text
+            async with asyncio.timeout(600):
+                seen = parse((await client.get(f"/api/v1/runs/{run_id}/events")).text)
+    kinds = [e["type"] for e in seen]
+    assert kinds[-1] == "run_completed", seen[-1]
+    assert kinds.index("approval_requested") < kinds.index("approval_decided") < kinds.index("evidence")
+    report = seen[-1]["result"]["final_report"]
+    assert any(s["source_type"] == "calculator" and "391" in s["excerpt"] for s in report["sources"])
+    print({"events": len(kinds), "model_calls": seen[-1]["result"]["model_calls"],
+           "duration_ms": seen[-1]["result"]["duration_ms"], "calls": request["calls"]})
 
 
 @pytest.mark.live

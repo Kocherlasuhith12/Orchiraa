@@ -21,7 +21,7 @@ Pushed in `3c366f6`. CI run [50326422670](https://github.com/Kocherlasuhith12/Or
 
 Rollback now crosses a schema change: 0.11.0 refuses a schema 5 database, so `rollback.ps1` alone fails its checks. Going back needs `restore.ps1` with the backup above, which drops runs saved since the deploy. Not tested.
 
-Not checked: a live Ollama run from a template with an approval rule.
+Live approval: `test_live_template_run_waits_for_approval` in `test_live.py`, run with `--live-ollama`, passed in 109 s. It saves a template with `approval: always` and only the calculator, starts a run to multiply 17 by 23, and waits. After about 24 s one request was pending, `calculator` with `17 * 23` and no network, and the run stayed `running`. Approving it ran the tool, and the run completed 84 s later: approval requested, decided, then evidence, a report citing the calculator with 391, 7 model calls, 1 tool call and 25 events. Like the other live tests it uses a temporary database and the test token, not the deployed containers.
 
 # Phase 08 · Security and accounts · 0.11.0
 
