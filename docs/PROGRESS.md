@@ -17,7 +17,9 @@ See decision 023. Docker Desktop was installed with winget, and the engine repor
 | From the host | dashboard 200, `/health` ok, CORS preflight from localhost:3000 allowed with credentials, `/api/v1/runs` without a token gives 401 |
 | CI image job steps, run locally on ports 8001 and 3001 | health ok, dashboard 200, 401 without a token |
 
-Not yet verified: the image job on GitHub (runs after push), sign-in in a browser against the containers, and the live pytest suite.
+Pushed in `2c843e0`. CI run [50259651995](https://github.com/Kocherlasuhith12/Orchiraa/actions/runs/50259651995) passed every job: Container images 49 s, Backend (windows-latest) 63 s, Backend (ubuntu-latest) 29 s, Dashboard 73 s.
+
+Not yet verified: sign-in in a browser against the containers, and the live pytest suite.
 
 ## Continuous integration · 2026-12-18
 
