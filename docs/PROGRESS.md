@@ -17,7 +17,11 @@ The mock backend now waits for the monitor to connect before it plays a run, bec
 
 Pushed in `3c366f6`. CI run [50326422670](https://github.com/Kocherlasuhith12/Orchiraa/actions/runs/50326422670) passed all five jobs: Backend (ubuntu-latest), Backend (windows-latest), Dashboard, Dependency audit and Container images.
 
-Not checked: a live Ollama run from a template with an approval rule, and a container deploy of 0.12.0.
+`deploy.ps1` then deployed `dfb848e` over 0.11.0 (`65a7625ceefe`) without `-AllowDirty`: it backed up 5 runs to `20261218T153836Z-65a7625ceefe.db`, both containers ran `dfb848eff903` healthy, `/health` reported 0.12.0 with registration off, the dashboard returned 200, and it exited 0 in 18 s. The store migrated to schema 5 at startup; the change was still in the WAL file, and the backend refuses any other version, so a healthy start confirms it. A first attempt stopped during the build with nothing changed, because the caller redirected the script's output and PowerShell treated Docker's progress on stderr as an error. Run the script without redirecting its output.
+
+Rollback now crosses a schema change: 0.11.0 refuses a schema 5 database, so `rollback.ps1` alone fails its checks. Going back needs `restore.ps1` with the backup above, which drops runs saved since the deploy. Not tested.
+
+Not checked: a live Ollama run from a template with an approval rule.
 
 # Phase 08 · Security and accounts · 0.11.0
 
