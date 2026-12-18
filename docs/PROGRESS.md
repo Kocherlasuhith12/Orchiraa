@@ -11,6 +11,8 @@ See decision 032. The owner saw "add 2 + 3" take 7 model calls and 1,819 tokens.
 | Dashboard | typecheck and lint clean, 22 browser tests passed. New: "2 + 3" finishes with 0 model calls, "Run tools" done and the agents skipped |
 | Live Ollama | `test_live_research_calculation` passed with 6 model calls instead of 7, 1 tool call, 9 steps and 2,515 reported tokens in 140 s |
 
+Pushed in `143a4e3`. CI run [50355372877](https://github.com/Kocherlasuhith12/Orchiraa/actions/runs/50355372877) passed all five jobs. `deploy.ps1` then deployed the clean commit: it backed up 6 runs, both containers ran `143a4e31e15b` healthy, `/health` reported 0.14.0, and it exited 0 in 91 s. Signed in as the owner, a saved run of "add 2 + 3" on the deployed backend completed in 20 ms with 0 model calls, 0 tokens, 1 tool call and the answer "2 + 3 = 5". The same objective took 7 model calls, 1,819 tokens and 89 s on 0.13.0.
+
 ## Email sign-up and sign-in · 2026-12-18
 
 See decision 031. The owner could not sign in to the deployed 0.12.0: no account existed, sign-up was off, and usernames could not be email addresses. New accounts now use an email and a password of 12 or more characters, and sign in with the same two. Sign-up is on by default. The first account becomes an admin, and later ones become operators (`ORCHIRAA_REGISTRATION_ROLE`). The API keeps the `username` field, so no schema change or migration is needed. The sign-in page, the admin's new-account form and the dashboard greeting use the email.
