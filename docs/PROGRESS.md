@@ -14,6 +14,8 @@ Scope chosen by the owner: faster research runs. Profiling on this CPU-only mach
 | Backend suite | 321 passed, 7 live skipped. New: the provider schema bounds both lists, and a finding reporting unmet criteria leaves only the revision branch, then is accepted after its revision |
 | Live runs with the shorter review, "What is 17 multiplied by 23? Use the calculator." | The first run failed as described above, which led to the second change. The next 6 runs completed in 72 to 119 s with 6 model calls and 1,861 to 2,354 tokens, against 110 to 140 s before. 3 more runs with a forced revision round completed in 90 to 99 s with 7 model calls |
 
+Pushed in `37ad868`. CI run [50366558326](https://github.com/Kocherlasuhith12/Orchiraa/actions/runs/50366558326) passed all five jobs, including the Windows backend. `deploy.ps1 -AllowDirty` then deployed it as `37ad86818508-dirty-20261219003421`. The only uncommitted change was a blank line in `backend/tests/test_live.py`, which is not in the images. It backed up 7 runs and exited 0. `/health` reported 0.14.0 and the dashboard answered 200. No live research run was made on the deployed backend.
+
 # Phase 09 · Product dashboard and workflow studio · 0.14.0
 
 ## Fewer model calls for simple questions · 2026-12-18
