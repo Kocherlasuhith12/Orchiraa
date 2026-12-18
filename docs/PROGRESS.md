@@ -10,7 +10,9 @@ See decision 029. New: `api/access.py`, `api/accounts.py`, `core/passwords.py`, 
 | Dashboard | typecheck and lint clean, 16 browser tests passed, 2 new: a viewer cannot run or upload; an admin adds an account, changes its role and sees the audit log. The browser tests run the production build with the new CSP |
 | Dependency audits | pip-audit 2.10.1 on the lock file: no known vulnerabilities. `npm audit`: 0 |
 
-Not checked yet: the CI audit job on GitHub, and the deployed containers with production docs off.
+CI run [50310242415](https://github.com/Kocherlasuhith12/Orchiraa/actions/runs/50310242415) passed all five jobs on `65a7625`, including the new dependency audit. `deploy.ps1` deployed `65a7625` and exited 0. It backed up 5 runs, and all 5 remained after the upgrade to schema version 4. On the containers: `/health` reports 0.11.0, `/docs` answers 404 even with the token, API responses carry `X-Frame-Options: DENY` and `Cache-Control: no-store`, the dashboard sends its CSP, the token signs in as admin, and documents stay on.
+
+Not checked: a browser sign-in with a real account against the containers.
 
 # Phase 07 · Documents and memory · 0.10.0
 
