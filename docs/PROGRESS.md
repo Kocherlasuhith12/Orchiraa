@@ -1,5 +1,24 @@
 # Phase 06 · Operational readiness · 0.8.0
 
+## Containers · 2026-12-18
+
+See decision 023. Docker Desktop was installed with winget, and the engine reports version 29.10.2. New files: `backend/Dockerfile`, `frontend/Dockerfile`, a `.dockerignore` for each, and `compose.yaml`. `core/config.py` accepts `host.docker.internal` as the Ollama host. `next.config.ts` builds standalone output when `NEXT_OUTPUT=standalone`. CI gained an image job.
+
+| Check | Result |
+| --- | --- |
+| Offline backend suite | 206 passed, 5 live skipped (4 new config tests) |
+| Dashboard typecheck, lint, browser tests | clean, clean, 13 passed |
+| `docker compose build` | both images built, `pip check` clean in the image. Backend 308 MB, dashboard 381 MB |
+| `docker compose up -d` | both services healthy within 30 s, ports on 127.0.0.1 only |
+| Model call from the container | `POST /api/v1/agents/run` on host Ollama `qwen3:4b`: 200 in 21.7 s |
+| Restart after a cancelled run | run kept in the `orchiraa-data` volume |
+| Restart during an active run | run marked `interrupted`. Graceful shutdown logged, restart took 1.1 s |
+| Container user and file system | uid 10001, root file system read-only |
+| From the host | dashboard 200, `/health` ok, CORS preflight from localhost:3000 allowed with credentials, `/api/v1/runs` without a token gives 401 |
+| CI image job steps, run locally on ports 8001 and 3001 | health ok, dashboard 200, 401 without a token |
+
+Not yet verified: the image job on GitHub (runs after push), sign-in in a browser against the containers, and the live pytest suite.
+
 ## Continuous integration · 2026-12-18
 
 See decision 022. The workflow in `.github/workflows/ci.yml` was pushed in `de7cbe9`. Its first run, [50255247641](https://github.com/Kocherlasuhith12/Orchiraa/actions/runs/50255247641), passed every job without changes.

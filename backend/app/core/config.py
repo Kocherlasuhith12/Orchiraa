@@ -85,12 +85,13 @@ class Settings(BaseSettings):
     @field_validator("ollama_url")
     @classmethod
     def local_server(cls, value: AnyHttpUrl) -> AnyHttpUrl:
+        # host.docker.internal is the container runtime's fixed name for this machine.
         if (
-            value.host not in {"localhost", "127.0.0.1", "[::1]"}
+            value.host not in {"localhost", "127.0.0.1", "[::1]", "host.docker.internal"}
             or value.username or value.password or value.query or value.fragment
             or value.path not in {None, "/"}
         ):
-            raise ValueError("Use a loopback Ollama origin")
+            raise ValueError("Use a loopback or host.docker.internal Ollama origin")
         return value
 
     @field_validator("cors_origins")

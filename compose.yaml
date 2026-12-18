@@ -1,0 +1,49 @@
+# Run Orchiraa in containers: docker compose up --build -d
+# Ollama stays on the host. Both ports are published on 127.0.0.1 only.
+name: orchiraa
+
+services:
+  backend:
+    build: ./backend
+    image: orchiraa-backend:0.8.0
+    # The token and limits come from .env. Container-specific values below take precedence.
+    env_file: .env
+    environment:
+      ORCHIRAA_OLLAMA_URL: http://host.docker.internal:11434
+      ORCHIRAA_DATABASE_PATH: /data/orchiraa.db
+      ORCHIRAA_CORS_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000"]'
+    extra_hosts:
+      # Docker Desktop defines this name already. Linux engines need the mapping.
+      - host.docker.internal:host-gateway
+    ports:
+      - 127.0.0.1:8000:8000
+    volumes:
+      - orchiraa-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  dashboard:
+    build: ./frontend
+    image: orchiraa-dashboard:0.8.0
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - 127.0.0.1:3000:3000
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /srv/.next/cache:uid=1000,gid=1000
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: unless-stopped
+
+volumes:
+  orchiraa-data:

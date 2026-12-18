@@ -60,8 +60,16 @@ def test_invalid_supported_dotenv_setting_is_sanitized(tmp_path, clean_environme
     assert marker not in str(caught.value)
 
 
+def test_container_host_ollama_origin_is_accepted(clean_environment):
+    settings = Settings(_env_file=None, model="test", ollama_url="http://host.docker.internal:11434")
+    assert str(settings.ollama_url) == "http://host.docker.internal:11434/"
+
+
 @pytest.mark.parametrize("overrides", [
     {"provider": "unknown"}, {"ollama_url": "http://example.com"},
+    {"ollama_url": "http://host.docker.internal.example.com:11434"},
+    {"ollama_url": "http://docker.internal:11434"},
+    {"ollama_url": "http://user:pass@host.docker.internal:11434"},
     {"timeout_seconds": 0}, {"cors_origins": ["*"]},
     {"max_generation_tokens": 0}, {"max_generation_tokens": 32769},
     {"thinking_mode": "surprise"},

@@ -24,6 +24,14 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 023 · Containers with Ollama on the host
+
+The owner chose Docker Desktop, Debian slim base images, Ollama on the host, and two images for the backend and dashboard under one compose file. Ollama stays outside Docker, so the 2.5 GB model is not downloaded twice and GPU access needs no container setup. The backend reaches it at `host.docker.internal`. The Ollama URL check previously accepted loopback names only. It now also accepts that exact name, which container runtimes map to this machine. Other names, suffixes and credentials in the URL are still refused. Outside a container the name does not resolve, so the check stays as strict for local runs.
+
+Uvicorn listens on 0.0.0.0 inside the container, and compose publishes both ports on 127.0.0.1 only. Requests arrive from Docker's gateway address, so rate limits and sign-in lockouts treat all local browsers as one client, as before. The SQLite file lives in a named volume, not a bind mount, because the run store's exclusive lock and SQLite's file locking work reliably on the Linux volume. Containers run as non-root on a read-only root file system, drop all capabilities and forbid privilege escalation. Base images are pinned by digest. Next.js builds its standalone output only when `NEXT_OUTPUT=standalone` is set, so the browser tests keep using `next start`. The version stays 0.8.0, because the HTTP API is unchanged.
+
+CI builds both images and starts them with the same hardening, so a broken Dockerfile fails the push. Images are not published to a registry. Deployment and rollback remain separate work.
+
 ## 022 · GitHub Actions for the offline checks
 
 CI runs the same commands as a developer: the offline backend suite with `pip check`, then the dashboard's typecheck, lint and browser tests. The backend runs on Windows, the documented platform, and on Linux to catch code tied to Windows. The lock file is a Windows snapshot; on Linux it acts as constraints, so Windows-only packages such as colorama are skipped. Live Ollama and external search tests stay off, so CI needs no secrets or network beyond package downloads.
@@ -48,7 +56,7 @@ SameSite=Strict keeps other sites from sending the cookie. Write routes also nee
 
 ## 019 · Saved runs in SQLite
 
-Phase 6 starts with saved runs, so a reload or a dropped connection no longer loses work. The owner chose SQLite over PostgreSQL: it ships with Python, needs no server and adds no dependency. PostgreSQL and Docker are not installed on the development machine. One class, `RunStore`, holds all SQL, so PostgreSQL can replace it without touching routes or the workflow.
+Phase 6 starts with saved runs, so a reload or a dropped connection no longer loses work. The owner chose SQLite over PostgreSQL: it ships with Python, needs no server and adds no dependency. PostgreSQL and Docker were not installed on the development machine at the time; Docker Desktop arrived with decision 023. One class, `RunStore`, holds all SQL, so PostgreSQL can replace it without touching routes or the workflow.
 
 A new route family runs research as a background task that outlives its HTTP request. Clients replay saved events after a sequence number, then follow live ones. Cancel is an explicit request. This replaces decision 018 for the dashboard. The 0.5.0 stream route keeps its documented behavior, so existing clients are unaffected.
 

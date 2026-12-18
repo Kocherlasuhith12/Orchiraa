@@ -109,6 +109,21 @@ Invoke-RestMethod "$api/api/v1/workflows/research/run" -Method Post -ContentType
 
 Calculator and datetime execute locally. Windows uses the pinned IANA tzdata package. Wikipedia queries use English Wikipedia. To enable Brave search, set `ORCHIRAA_SEARCH_PROVIDER=brave` and supply `ORCHIRAA_BRAVE_API_KEY` through your process environment or private dotenv file. Availability indicates local configuration. The provider checks credential validity on invocation. See [.env.example](.env.example) for all research budget defaults and [the research design](docs/ARCHITECTURE.md#research-workflow) for their relationship.
 
+## Run in Docker
+
+The containers replace the two PowerShell windows. Ollama keeps running on this machine. Install Docker Desktop, keep the token in `.env`, stop any backend or dashboard already using ports 8000 and 3000, then run from the root:
+
+```powershell
+docker compose up --build -d
+docker compose ps        # both services report (healthy)
+docker compose logs -f backend
+docker compose down      # stops both, keeps saved runs
+```
+
+Open http://localhost:3000 and sign in with the token. Both ports listen on 127.0.0.1 only. [compose.yaml](compose.yaml) passes `.env` to the backend and overrides three values: the Ollama URL becomes `http://host.docker.internal:11434`, the database moves to `/data/orchiraa.db` in the named volume `orchiraa-data`, and CORS allows the dashboard on ports 3000. Saved runs survive `down` and rebuilds. `docker compose down -v` deletes them.
+
+Both images run as non-root users on a read-only file system, without Linux capabilities, and with health checks. The base images are Debian slim, pinned by digest. The backend image installs from the lock file and fails its build if `pip check` fails. The dashboard image is a standalone Next.js build. It calls port 8000 on the page's host name. To point it elsewhere, rebuild with the `NEXT_PUBLIC_API_URL` build argument.
+
 ## Configuration
 
 Process environment variables take precedence over root `.env`. Copy the example before the first start. Phase 1.1 filters dotenv entries by the `ORCHIRAA_` prefix. You can keep other applications' settings in the same file. Orchiraa validates its own entries at startup, including unknown prefixed keys in that file.
@@ -117,7 +132,7 @@ Process environment variables take precedence over root `.env`. Copy the example
 | --- | --- | --- |
 | ORCHIRAA_PROVIDER | ollama | Provider selection, currently one adapter |
 | ORCHIRAA_MODEL | qwen3:4b | Required installed model, taken from the example |
-| ORCHIRAA_OLLAMA_URL | http://127.0.0.1:11434 | Loopback HTTP(S) origin for the provider |
+| ORCHIRAA_OLLAMA_URL | http://127.0.0.1:11434 | Loopback HTTP(S) origin for the provider, or `host.docker.internal` from a container |
 | ORCHIRAA_TIMEOUT_SECONDS | 120 | Generation deadline in seconds, above 0 through 600. Also bounds status probes and HTTPX I/O |
 | ORCHIRAA_MAX_GENERATION_TOKENS | 1024 | Integer generation budget sent to Ollama as num_predict, from 1 through 32768 |
 | ORCHIRAA_THINKING_MODE | auto | auto uses the model default. on and off request the corresponding Ollama boolean |
@@ -163,7 +178,7 @@ Phase 1.1 passed 47 offline tests, with the live test skipped. Three live HTTP r
 
 ## Continuous integration
 
-[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push to main, every pull request, and on demand. The backend job installs from the lock file and runs `pip check` and the offline tests on Windows and Linux. The dashboard job runs typecheck, lint and the browser tests against the mock backend on Linux. Live tests stay skipped, because CI has no Ollama. Each run has read-only repository access and no secrets. Actions are pinned to commit hashes.
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push to main, every pull request, and on demand. The backend job installs from the lock file and runs `pip check` and the offline tests on Windows and Linux. The dashboard job runs typecheck, lint and the browser tests against the mock backend on Linux. The image job builds both containers, starts them with the compose hardening and a throwaway token, and checks health and the 401 for a missing token. Live tests stay skipped, because CI has no Ollama. Each run has read-only repository access and no secrets. Actions are pinned to commit hashes.
 
 ## Dependencies
 

@@ -207,6 +207,18 @@ For N tasks and V total revisions, a successful run uses 2 + 5N + 2V model calls
 
 Research contexts include the serialized prompt and output schema. Reports shorten per-task summaries and excerpts together while retaining the first full key point, cited IDs and review limitations. Required context that exceeds the cap fails before generation. The published response retains full captured excerpts. The research run and stream routes keep all state for the length of the request.
 
+## Containers
+
+```mermaid
+flowchart LR
+  Browser -->|127.0.0.1:3000| Dashboard[dashboard container]
+  Browser -->|127.0.0.1:8000| Backend[backend container]
+  Backend -->|host.docker.internal:11434| Ollama[Ollama on the host]
+  Backend --> Volume[(orchiraa-data volume)]
+```
+
+`compose.yaml` builds `backend/Dockerfile` and `frontend/Dockerfile`. The browser calls both containers directly, so the dashboard container never talks to the backend. The backend health check calls `/health` inside the container, and the dashboard starts only after the backend is healthy. Stopping the stack sends SIGTERM through `init`, and the normal shutdown marks active runs interrupted. See decision 023.
+
 ## Authentication · 0.7.0
 
 `api/boundary.py` checks every request before routing: first the Host name against `ORCHIRAA_ALLOWED_HOSTS`, then a Bearer token or session cookie, unless the path is open. `core/security.py` holds the checks and signs session values. The sign-in route in `api/routes.py` sets the cookie. A router-level `HTTPBearer` dependency only adds the Authorize button to `/docs`; it enforces nothing. Tests set a known token and host list through environment variables in `conftest.py`.

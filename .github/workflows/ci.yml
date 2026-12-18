@@ -42,6 +42,36 @@ jobs:
         # Live tests stay skipped: CI has no Ollama and no network access is needed.
         run: python -m pytest backend/tests -q -rs
 
+  images:
+    name: Container images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build backend image
+        run: docker build -t orchiraa-backend:ci backend
+      - name: Build dashboard image
+        run: docker build -t orchiraa-dashboard:ci frontend
+      - name: Start both images with the compose hardening
+        # A throwaway token: no secrets are needed and none are used.
+        run: |
+          docker run -d --name api --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+            -v orchiraa-ci:/data -p 127.0.0.1:8000:8000 \
+            -e ORCHIRAA_MODEL=qwen3:4b -e "ORCHIRAA_API_TOKEN=$(openssl rand -hex 32)" orchiraa-backend:ci
+          docker run -d --name web --read-only --tmpfs /tmp --tmpfs /srv/.next/cache:uid=1000,gid=1000 \
+            --cap-drop ALL --security-opt no-new-privileges:true -p 127.0.0.1:3000:3000 orchiraa-dashboard:ci
+      - name: Wait for health
+        run: |
+          for i in $(seq 30); do
+            curl -fsS http://127.0.0.1:8000/health && curl -fsS -o /dev/null http://127.0.0.1:3000/ && exit 0
+            sleep 2
+          done
+          docker logs api; docker logs web; exit 1
+      - name: Reject requests without the token
+        run: test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/runs)" = 401
+
   frontend:
     name: Dashboard
     runs-on: ubuntu-latest
