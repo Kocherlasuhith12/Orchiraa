@@ -16,12 +16,24 @@ class SignIn(BaseModel):
     token: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=256)]
 
 
+class TokenUsage(BaseModel):
+    """Measured tokens for one execution. Totals cover only calls whose counts the provider reported."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    total_tokens: int = Field(ge=0)
+    reported_calls: int = Field(ge=0)
+    unreported_calls: int = Field(ge=0)
+
+
 class RunResponse(BaseModel):
     execution_id: UUID
     status: Literal["completed"] = "completed"
     output: str
     model: str
     duration_ms: int = Field(ge=0)
+    token_usage: TokenUsage
 
 
 class Health(BaseModel):

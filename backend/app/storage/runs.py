@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import NamedTuple
 from uuid import UUID
 
+from app.schemas.api import TokenUsage
 from app.schemas.research import StreamEvent
 from app.schemas.runs import RunStatus, RunSummary
 
@@ -16,7 +17,8 @@ CREATE TABLE runs (
     max_tasks INTEGER,
     status TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    finished_at TEXT
+    finished_at TEXT,
+    token_usage TEXT
 );
 CREATE TABLE events (
     run_id TEXT NOT NULL REFERENCES runs (run_id) ON DELETE CASCADE,
@@ -25,10 +27,17 @@ CREATE TABLE events (
     data TEXT NOT NULL,
     PRIMARY KEY (run_id, sequence)
 ) WITHOUT ROWID;
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 COMMIT;
 """
-COLUMNS = "run_id, objective, max_tasks, status, created_at, finished_at"
+# Version 2 (0.9.0) adds measured token totals. Runs saved before it keep NULL: their usage was never measured.
+MIGRATE_1_TO_2 = """
+BEGIN;
+ALTER TABLE runs ADD COLUMN token_usage TEXT;
+PRAGMA user_version = 2;
+COMMIT;
+"""
+COLUMNS = "run_id, objective, max_tasks, status, created_at, finished_at, token_usage"
 
 
 class SavedEvent(NamedTuple):
@@ -56,7 +65,9 @@ class RunStore:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 self.db.executescript(SCHEMA)
-            elif version != 1:
+            elif version == 1:
+                self.db.executescript(MIGRATE_1_TO_2)
+            elif version != 2:
                 raise RuntimeError("The run database was created by a different Orchiraa version.")
         except sqlite3.Error:
             self.db.close()
@@ -80,6 +91,11 @@ class RunStore:
         with self.db:
             self.db.execute("INSERT INTO events (run_id, sequence, type, data) VALUES (?, ?, ?, ?)",
                             (str(event.execution_id), event.sequence, event.type, event.model_dump_json(exclude_none=True)))
+            # Keep the latest running total, so stopped and failed runs still show what they used.
+            usage = event.result.token_usage if event.result else event.token_usage
+            if usage is not None:
+                self.db.execute("UPDATE runs SET token_usage = ? WHERE run_id = ?",
+                                (usage.model_dump_json(), str(event.execution_id)))
             if status != "running":
                 self.db.execute("UPDATE runs SET status = ?, finished_at = ? WHERE run_id = ?",
                                 (status, event.timestamp.isoformat(), str(event.execution_id)))
@@ -105,7 +121,8 @@ class RunStore:
 
     @staticmethod
     def _summary(row: tuple) -> RunSummary:
-        run_id, objective, max_tasks, status, created, finished = row
+        run_id, objective, max_tasks, status, created, finished, usage = row
         return RunSummary(run_id=UUID(run_id), objective=objective, max_tasks=max_tasks, status=status,
                           created_at=datetime.fromisoformat(created),
-                          finished_at=datetime.fromisoformat(finished) if finished else None)
+                          finished_at=datetime.fromisoformat(finished) if finished else None,
+                          token_usage=TokenUsage.model_validate_json(usage) if usage else None)

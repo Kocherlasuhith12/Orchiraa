@@ -3,6 +3,7 @@ from uuid import UUID
 import httpx
 import pytest
 
+from app.core.config import Settings
 from app.main import create_app
 from conftest import AUTH
 from app.schemas.workflow import WorkflowRunResponse
@@ -77,7 +78,31 @@ async def test_live_research_calculation():
     assert run["final_report"]["sources"][0]["source_type"] == "calculator"
     assert "391" in run["final_report"]["sources"][0]["excerpt"]
     assert run["verification_results"][-1]["verdict"] == "accepted"
-    print({k: run[k] for k in ("model_calls", "tool_calls", "steps_executed", "duration_ms")})
+    # Ollama reports token counts on every reply.
+    assert run["token_usage"]["reported_calls"] == run["model_calls"] and run["token_usage"]["output_tokens"] > 0
+    print({k: run[k] for k in ("model_calls", "tool_calls", "steps_executed", "duration_ms", "token_usage")})
+
+
+@pytest.mark.live
+@pytest.mark.anyio
+async def test_live_openai_compatible_adapter_via_ollama_v1():
+    """Ollama also serves the OpenAI chat completions API under /v1, so it can stand in for LM Studio or vLLM."""
+    base = Settings()
+    # qwen3 thinks by default, and thinking can use the whole budget before the answer starts.
+    settings = Settings(provider="openai_compatible", thinking_mode="off",
+                        openai_url=str(base.ollama_url).rstrip("/") + "/v1")
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=AUTH) as client:
+            status = (await client.get("/api/v1/system/status")).json()
+            assert status["provider"] == "openai_compatible" and status["model_status"] == "installed", status
+            response = await client.post("/api/v1/workflows/research/run", json={
+                "objective": "Use the calculator to multiply 17 by 23. Report the product.", "max_tasks": 1})
+    assert response.status_code == 200, response.text
+    run = response.json()
+    assert "391" in run["final_report"]["sources"][0]["excerpt"]
+    assert run["token_usage"]["reported_calls"] == run["model_calls"]
+    print({k: run[k] for k in ("model_calls", "tool_calls", "steps_executed", "duration_ms", "token_usage")})
 
 @pytest.mark.live
 @pytest.mark.anyio

@@ -16,6 +16,8 @@ services:
       ORCHIRAA_OLLAMA_URL: http://host.docker.internal:11434
       ORCHIRAA_DATABASE_PATH: /data/orchiraa.db
       ORCHIRAA_CORS_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000"]'
+      # Empty means no telemetry. With the telemetry profile, set it to http://jaeger:4318 in .env.
+      ORCHIRAA_OTEL_ENDPOINT: ${ORCHIRAA_OTEL_ENDPOINT:-}
     extra_hosts:
       # Docker Desktop defines this name already. Linux engines need the mapping.
       - host.docker.internal:host-gateway
@@ -50,6 +52,19 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     init: true
+    restart: unless-stopped
+
+  # Optional trace viewer: COMPOSE_PROFILES=telemetry. UI on http://127.0.0.1:16686. Traces live in memory only.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
+    profiles: [telemetry]
+    ports:
+      - 127.0.0.1:16686:16686
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     restart: unless-stopped
 
 volumes:

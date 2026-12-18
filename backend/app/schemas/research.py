@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.schemas.api import ErrorDetail
+from app.schemas.api import ErrorDetail, TokenUsage
 from app.schemas.workflow import ExecutionPlan, Point, StrictRecord, Summary, TaskID, Title
 from app.schemas.supervised import VerificationOutput
 from app.tools.registry import ToolInfo
@@ -94,6 +94,8 @@ class AgentEvent(StrictRecord):
     task_id: int | None
     duration_ms: int
     model_calls: int
+    # Running totals for the execution after this step, like model_calls.
+    token_usage: TokenUsage
 
 
 class StreamEvent(StrictRecord):
@@ -108,6 +110,7 @@ class StreamEvent(StrictRecord):
     task_id: int | None = None
     duration_ms: int | None = None
     model_calls: int | None = None
+    token_usage: TokenUsage | None = None
     plan: ExecutionPlan | None = None
     evidence: list[Evidence] | None = None
     review: VerificationOutput | None = None
@@ -131,3 +134,4 @@ class ResearchResponse(StrictRecord):
     tool_calls: int
     steps_executed: int
     duration_ms: int
+    token_usage: TokenUsage

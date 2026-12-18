@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.schemas.api import RunRequest
+from app.schemas.api import RunRequest, TokenUsage
 
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -64,3 +64,4 @@ class WorkflowRunResponse(StrictRecord):
     steps_executed: int = Field(ge=3)
     model_calls: int = Field(ge=2)
     duration_ms: int = Field(ge=0)
+    token_usage: TokenUsage

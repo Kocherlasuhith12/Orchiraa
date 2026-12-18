@@ -10,6 +10,7 @@ import httpx
 from pydantic import ValidationError
 
 from app.core.errors import AppError
+from app.core.telemetry import TRACER, Status, StatusCode
 from app.schemas.research import Evidence, ToolCall, ToolEvent
 from app.tools.registry import ToolError, ToolResult
 
@@ -54,6 +55,10 @@ class ToolExecutor:
         count = 0
         status = "failed"
         code = "tool_execution_failed"
+        # Names and counts only: arguments and results can hold retrieved text.
+        current = TRACER.start_span(f"tool {entry.name}", attributes={
+            "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": entry.name,
+            "orchiraa.task_id": task_id, "orchiraa.tool_call_id": str(call_id)})
         try:
             async with asyncio.timeout(min(remaining, entry.timeout, self.settings.research_tool_timeout_seconds)):
                 result = entry.output_type.model_validate((await entry.execute(args)).model_dump())
@@ -89,6 +94,11 @@ class ToolExecutor:
                                         duration_ms=ms, evidence_count=count, status=status))
             event("tool." + status, self.execution_id, **meta, duration_ms=ms, evidence_count=count,
                   status=status, **({"error_code": code} if status == "failed" else {}))
+            current.set_attribute("orchiraa.evidence_count", count)
+            if status == "failed":
+                current.set_attribute("error.type", code)
+                current.set_status(Status(StatusCode.ERROR))
+            current.end()
 
     def resolve(self, ids, task_id=None):
         if len(set(ids)) != len(ids):

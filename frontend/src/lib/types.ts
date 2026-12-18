@@ -26,7 +26,16 @@ export type Report = {
   review_limitations: string[];
 };
 
-export type RunResult = { final_report: Report; duration_ms: number };
+// Counts the provider reported. Calls it did not report are counted separately, never estimated.
+export type TokenUsage = {
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  reported_calls: number;
+  unreported_calls: number;
+};
+
+export type RunResult = { final_report: Report; duration_ms: number; token_usage?: TokenUsage };
 
 export type ApiError = { code: string; message: string; request_id?: string };
 
@@ -36,10 +45,11 @@ export type SavedRun = {
   max_tasks: number | null;
   status: "running" | "completed" | "failed" | "cancelled" | "interrupted";
   created_at: string;
+  token_usage?: TokenUsage | null;
 };
 
 type Base = { sequence: number; execution_id: string; timestamp: string };
-type StepFields = { agent_name: string; task_id?: number; model_calls: number };
+type StepFields = { agent_name: string; task_id?: number; model_calls: number; token_usage?: TokenUsage };
 
 export type StreamEvent = Base &
   (
@@ -50,6 +60,6 @@ export type StreamEvent = Base &
     | { type: "evidence"; task_id: number; evidence: Evidence[] }
     | { type: "review"; task_id: number; review: Review }
     | { type: "run_completed"; result: RunResult }
-    | { type: "run_failed"; error: ApiError }
+    | { type: "run_failed"; error: ApiError; token_usage?: TokenUsage }
     | { type: "run_cancelled" }
   );

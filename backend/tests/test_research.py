@@ -87,10 +87,12 @@ async def test_public_destination(monkeypatch, address):
 
 
 class Script:
-    def __init__(self, fault=None, revision=False):
+    def __init__(self, fault=None, revision=False, usage=None):
         self.fault = fault
         self.revision = revision
         self.kinds = []
+        # (input, output) token counts to report on every reply, like Ollama does.
+        self.counts = {"prompt_eval_count": usage[0], "eval_count": usage[1]} if usage else {}
 
     def __call__(self, request):
         body = json.loads(request.content)
@@ -126,7 +128,7 @@ class Script:
             ids = ["foreign"] if self.fault == "citation" else data["findings"][0]["evidence_ids"]
             answer = dict(title="Report", executive_summary="391", sections=[dict(heading="Product",
                           content="ftp://invented.example" if self.fault == "report_url" else "391", evidence_ids=ids)], key_findings=["391"], conclusion="391", limitations=["Local"])
-        return httpx.Response(200, json={"done": True, "model": "test",
+        return httpx.Response(200, json={"done": True, "model": "test", **self.counts,
                                         "message": {"role": "assistant", "content": json.dumps(answer)}})
 
 

@@ -24,13 +24,33 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 027 · OpenTelemetry traces to a local collector
+
+The owner chose traces that are off by default, with an optional Jaeger container. Traces export over OTLP/HTTP only when `ORCHIRAA_OTEL_ENDPOINT` is set, and that endpoint must be loopback, `host.docker.internal` or the compose service `jaeger`, like the model servers. The HTTP exporter avoids a gRPC dependency.
+
+FastAPI 0.168 already opens a server span per request, named by route template, once an SDK provider exists. Orchiraa adds the request ID to that span and does not open its own. Model calls are spans in the metering wrapper, so every adapter and workflow is covered in one place. Tools and research steps get spans, and a background research run starts its own trace linked to the request that started it, because it outlives that request.
+
+Spans follow the logging rule: IDs, names, statuses, durations and measured token counts only. Exceptions are not recorded, because their messages can contain upstream text; a span carries an error code instead. Tests capture spans in memory and assert that no objective, result or tool argument reaches them. A live check against Jaeger found the run's 22 spans and no content. Metrics are not exported: Jaeger stores traces only, and the token counts already travel on spans and in the API.
+
+## 026 · OpenAI-compatible local servers as the second provider
+
+The owner chose an adapter for the OpenAI chat completions API, selected at startup. One adapter covers LM Studio, llama.cpp's server, vLLM, LocalAI and Ollama's own `/v1`. Destinations stay loopback or `host.docker.internal`, so prompts still never leave the machine. Per-request switching was declined: it would widen the API and the dashboard for a single operator.
+
+Structured steps use `response_format` with a strict JSON schema and temperature 0, the counterpart of Ollama's `format`. The same output rules apply: blank content or inline thinking tags fail as `provider_failure`, and a 404 maps to `model_missing`. Thinking has no standard on switch, so `ORCHIRAA_THINKING_MODE=on` is refused for this provider, and `off` sends `reasoning_effort: "none"`. That value is sent only when configured, because some servers reject it. A live run through Ollama's `/v1` showed why: with thinking left on, the first planning call spent its budget thinking and failed; with it off, a full research run completed.
+
+## 025 · Measured token accounting
+
+The owner chose token totals in responses and in saved runs. Adapters pass on the counts the provider reports, and a per-execution meter wraps the provider to add them up. A call that lacks either count, or has a malformed one, is counted as unreported instead of guessed, following the rule to report only metadata a provider supplied. Malformed counts never fail a generation.
+
+Saved runs store the latest running total in a new `token_usage` column, so failed, cancelled and interrupted runs keep what they used. That raised the database schema to version 2. A version 1 database migrates in place at startup, and its old runs keep `null`, because their use was never measured. A 0.8.0 backend refuses a version 2 database, so a rollback past 0.9.0 needs the deploy's backup restored with `restore.ps1 -To`. The drill in PROGRESS tested exactly that.
+
 ## 024 · Deployment to this PC with a tested rollback
 
 The owner chose this PC as the deployment target, images built locally and tagged by commit, and a database backup before each deploy. No registry, cloud account or remote host is involved. Three PowerShell scripts in `infrastructure` deploy, roll back and restore. Windows PowerShell 5.1 is the documented shell, so the scripts need nothing else installed.
 
 A deploy stops the old version before it starts the new one. The run store holds an exclusive SQLite lock, so two backends cannot share the file, and a consistent backup needs the backend stopped. The downtime is the restart, about 15 seconds. A deploy refuses while runs are active, because stopping the backend ends them as interrupted.
 
-Rollback switches code, not data. Restoring the backup on every rollback would silently delete runs saved after the deploy. The schema version check in `RunStore` makes an older backend refuse a newer database at startup, so the rollback checks catch that case, and the operator then restores the backup on purpose. The current schema is version 1 and no release has changed it yet.
+Rollback switches code, not data. Restoring the backup on every rollback would silently delete runs saved after the deploy. The schema version check in `RunStore` makes an older backend refuse a newer database at startup, so the rollback checks catch that case, and the operator then restores the backup on purpose. 0.9.0 raised the schema to version 2 (decision 025). `restore.ps1 -To` was added then, because restoring without starting the older version let the newer one upgrade the restored file again.
 
 The checks after a start go beyond container health: tags, authentication, an authenticated database read and the dashboard. The token stays inside the backend container; the scripts run the authenticated check there and never read `.env`. The backup helper runs as the backend's user, without network, and refuses to run if the data volume is missing, because Docker would otherwise create an empty one and back up nothing. The volume name is fixed in compose for the same reason.
 

@@ -1,4 +1,4 @@
-# HTTP API · 0.8.0
+# HTTP API · 0.9.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless, except saved runs (0.6.0).
 
@@ -25,17 +25,29 @@ Limits are counted per client IP address in memory and reset when the backend re
 
 Requests without any credential do not count as wrong tokens. A session cookie keeps working during a lockout, unless the request also carries a Bearer header. When a Bearer header is present, it alone decides. The model routes are `/api/v1/agents/run`, `/api/v1/workflows/run`, `/api/v1/workflows/supervised/run`, `/api/v1/workflows/research/run` and `/api/v1/workflows/research/stream`. Before 0.8.0 these accepted concurrent requests. Browsers can read `Retry-After` through CORS.
 
+## Token usage (0.9.0)
+
+Every execution response carries `token_usage`: the agent, sequential, supervised and research routes, the research `run_completed` result, and saved run summaries.
+
+```json
+{"input_tokens":2233,"output_tokens":1256,"total_tokens":3489,"reported_calls":9,"unreported_calls":0}
+```
+
+The counts are what the provider reported for each model call: Ollama's `prompt_eval_count` and `eval_count`, or the OpenAI-compatible `usage.prompt_tokens` and `usage.completion_tokens`. A call whose reply lacks either count, or has a malformed one, adds to `unreported_calls` and nothing to the totals. Orchiraa never estimates tokens. A total is therefore exact for `reported_calls` and silent about the rest. A failed model call returns no counts and is not included.
+
+Research `step_completed` events and each `agent_execution_trace` entry carry the running total after that step. `run_failed` carries the total spent before the failure. A saved run summary holds the latest total: `null` before its first step finishes and for runs saved before 0.9.0. Cancelled and interrupted runs keep the total of their last finished step.
+
 ## GET /health
 
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.8.0"}
+{"status":"ok","version":"0.9.0"}
 ```
 
 ## GET /api/v1/system/status
 
-No body. Probes the configured server's model list and returns **200** with its observations. The configured model and provider are the only configuration values exposed.
+No body. Probes the configured server's model list and returns **200** with its observations. The configured model and provider are the only configuration values exposed. `provider` is `ollama` or, since 0.9.0, `openai_compatible`; the latter probes `GET {ORCHIRAA_OPENAI_URL}/models`.
 
 ```json
 {"provider":"ollama","model":"qwen3:4b","provider_status":"available","model_status":"installed"}
@@ -68,9 +80,11 @@ Send `application/json` with exactly one field. `objective` is a strict string, 
 }
 ```
 
+Since 0.9.0 the response also carries `token_usage`, described in Token usage above. This Phase 1 example predates it.
+
 The execution UUID equals the response's request ID. Output is the final assistant message text. Model is the serving tag in the provider reply. Duration is a nonnegative integer in milliseconds measured around generation. A repeat POST is a new execution. There is no idempotency key or lookup endpoint.
 
-Generation settings belong to the operator. Supplying a token cap, thinking mode or timeout in the public JSON request produces a 422. The adapter selects only `message.content` for output. Empty or whitespace-only final text, or inline Qwen thinking tags in that field, produce a sanitized 502 even when Ollama marks the response done. Separate thinking fields are discarded. The response schema contains no token counters.
+Generation settings belong to the operator. Supplying a token cap, thinking mode or timeout in the public JSON request produces a 422. The adapter selects only `message.content` for output. Empty or whitespace-only final text, or inline Qwen thinking tags in that field, produce a sanitized 502 even when Ollama marks the response done. Separate thinking fields are discarded. The OpenAI-compatible adapter applies the same rules to `choices[0].message.content`, and maps a 404 from the server to `model_missing`.
 
 ## POST /api/v1/workflows/run
 
@@ -222,9 +236,9 @@ Errors use the existing correlated ErrorResponse. Unknown tools, invalid argumen
 | plan | plan |
 | evidence | task_id, evidence: the records this step added |
 | review | task_id, review |
-| step_completed | agent_name, model_calls, duration_ms, and task_id when known |
+| step_completed | agent_name, model_calls, duration_ms, token_usage (0.9.0), and task_id when known |
 | run_completed | result: the complete research response |
-| run_failed | error: code, message and request_id |
+| run_failed | error: code, message and request_id; token_usage (0.9.0) when the workflow had started |
 
 Agent names are planner, supervisor, research_select, executor, research_summarize, analyst, verification, report and finalizer. Exactly one of run_completed or run_failed ends a stream that finishes. Validation and body errors still return an HTTP error before streaming. Later failures, including an excessive max_tasks, arrive as run_failed with HTTP 200. Comment lines keep an idle connection open. Closing the connection cancels the run. A run cannot be resumed or replayed, so a client that loses its connection must start again. Use fetch to read the stream, because browser EventSource cannot send POST. This route still cancels on disconnect. Saved runs below continue instead.
 
@@ -241,8 +255,10 @@ A saved run executes the same research workflow in the background. Closing a con
 | `POST /api/v1/runs/{run_id}/cancel` | Send `{}` as JSON. Stops an active run and returns its summary. A finished run is returned unchanged |
 
 ```json
-{"run_id":"97e130ce-5b94-461e-9802-17772b8460e1","objective":"Use the calculator to add 148 and 257.","max_tasks":1,"status":"completed","created_at":"2026-12-17T21:09:40.594926Z","finished_at":"2026-12-17T21:11:31.343771Z"}
+{"run_id":"97e130ce-5b94-461e-9802-17772b8460e1","objective":"Use the calculator to add 148 and 257.","max_tasks":1,"status":"completed","created_at":"2026-12-17T21:09:40.594926Z","finished_at":"2026-12-17T21:11:31.343771Z","token_usage":null}
 ```
+
+Since 0.9.0 a summary includes `token_usage`. This example run predates it, so its value is `null`.
 
 Status is running, completed, failed, cancelled or interrupted. Events use the StreamEvent format above with one addition: `run_cancelled`, with no extra fields. Every saved run ends with one of run_completed, run_failed or run_cancelled. A run that the backend could not finish, because it stopped or crashed, gets status interrupted and a final run_failed event with code `run_interrupted`. The backend adds that event when it shuts down or, after a crash, at its next start.
 

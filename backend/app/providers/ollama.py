@@ -1,12 +1,12 @@
 import asyncio
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
 from pydantic import BaseModel, StringConstraints, ValidationError
 
 from app.core.config import Settings
 from app.core.errors import ModelMissing, ProviderFailure, ProviderTimeout, ProviderUnavailable
-from app.providers.base import Generation
+from app.providers.base import Generation, reported_usage
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -20,6 +20,9 @@ class ChatReply(BaseModel):
     model: NonBlank
     done: Literal[True]
     message: AssistantMessage
+    # Ollama's token counts. Either may be absent. Malformed counts are dropped, not fatal: reported_usage checks them.
+    prompt_eval_count: Any = None
+    eval_count: Any = None
 
 
 class ModelTag(BaseModel):
@@ -31,6 +34,8 @@ class ModelList(BaseModel):
 
 
 class OllamaProvider:
+    name = "ollama"
+
     def __init__(self, client: httpx.AsyncClient, settings: Settings):
         self.client = client
         self.settings = settings
@@ -81,7 +86,8 @@ class OllamaProvider:
         content = reply.message.content
         if "<think>" in content.casefold() or "</think>" in content.casefold():
             raise ProviderFailure()
-        return Generation(text=content, model=reply.model)
+        return Generation(text=content, model=reply.model,
+                          usage=reported_usage(reply.prompt_eval_count, reply.eval_count))
 
     async def has_model(self) -> bool:
         response = await self._request("GET", "/api/tags")

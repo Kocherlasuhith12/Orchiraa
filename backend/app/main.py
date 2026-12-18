@@ -1,16 +1,16 @@
 from contextlib import asynccontextmanager
 from importlib.metadata import version
 
-import httpx
 from fastapi import FastAPI
 
 from app.api.boundary import ApiCors, RequestBoundary, register_handlers
 from app.api.routes import router
 from app.core.config import Settings
 from app.core.logging import configure_logging
+from app.core.telemetry import configure_telemetry, flush_telemetry
 from app.core.limits import ModelSlots, RateLimit, SignInGuard
 from app.core.security import Credentials
-from app.providers.ollama import OllamaProvider
+from app.providers.factory import build_provider, provider_client
 from app.services.runs import RunManager
 from app.storage.runs import RunStore
 
@@ -23,10 +23,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        async with httpx.AsyncClient(
-            base_url=str(config.ollama_url), timeout=config.timeout_seconds, trust_env=False,
-        ) as client:
-            app.state.provider = OllamaProvider(client, config)
+        async with provider_client(config) as client:
+            app.state.provider = build_provider(client, config)
             app.state.runs = RunManager(RunStore(config.database_path, config.runs_max_saved), config,
                                         app.state.model_slots)
             try:
@@ -34,8 +32,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             finally:
                 # Stop background runs while their HTTP client is still open.
                 await app.state.runs.close()
+                flush_telemetry()
 
     app = FastAPI(title="Orchiraa", version=version("orchiraa"), lifespan=lifespan)
+    configure_telemetry(config, app.version)
     app.state.settings = config
     app.state.credentials = Credentials(config.api_token, config.session_hours * 3600)
     app.state.rate_limit = RateLimit(config.rate_limit_per_minute)

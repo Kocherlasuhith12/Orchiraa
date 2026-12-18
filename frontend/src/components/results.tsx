@@ -1,4 +1,4 @@
-import { advice, agentLabel, seconds, type Run, type Step } from "@/lib/run";
+import { advice, agentLabel, seconds, tokens, type Run, type Step } from "@/lib/run";
 import type { Evidence, Report, Review, SavedRun, Task } from "@/lib/types";
 
 const SOURCES: Record<string, string> = {
@@ -118,6 +118,7 @@ export function SavedRuns({ runs, current, onOpen }: {
             <span className="truncate">{run.objective}</span>
             <span className="shrink-0 text-soft">
               {OUTCOMES[run.status]}, {new Date(run.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+              {tokens(run.token_usage) && `, ${tokens(run.token_usage)}`}
             </span>
           </button>
         </li>

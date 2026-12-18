@@ -1,4 +1,4 @@
-import type { ApiError, Evidence, Review, RunResult, StreamEvent, Task } from "./types";
+import type { ApiError, Evidence, Review, RunResult, StreamEvent, Task, TokenUsage } from "./types";
 
 const AGENTS: Record<string, string> = {
   planner: "Plan",
@@ -26,6 +26,7 @@ export type Run = {
   evidence: Evidence[];
   reviews: Review[];
   modelCalls: number;
+  tokens?: TokenUsage;
   result?: RunResult;
   error?: ApiError;
 };
@@ -64,7 +65,8 @@ export function reducer(previous: Run, action: Action): Run {
       return { ...run, steps: [...run.steps, { agent: event.agent_name, taskId: event.task_id, state: "active" }] };
     case "step_completed": {
       const done: Step = { agent: event.agent_name, taskId: event.task_id, state: "done", durationMs: event.duration_ms };
-      return { ...run, modelCalls: event.model_calls, steps: [...run.steps.slice(0, -1), done] };
+      return { ...run, modelCalls: event.model_calls, tokens: event.token_usage ?? run.tokens,
+        steps: [...run.steps.slice(0, -1), done] };
     }
     case "plan":
       return { ...run, tasks: event.plan.tasks };
@@ -73,9 +75,9 @@ export function reducer(previous: Run, action: Action): Run {
     case "review":
       return { ...run, reviews: [...run.reviews, event.review] };
     case "run_completed":
-      return { ...run, phase: "completed", result: event.result };
+      return { ...run, phase: "completed", result: event.result, tokens: event.result.token_usage ?? run.tokens };
     case "run_failed":
-      return stop(run, "failed", event.error);
+      return stop({ ...run, tokens: event.token_usage ?? run.tokens }, "failed", event.error);
     case "run_cancelled":
       return stop(run, "cancelled");
     default:
@@ -104,6 +106,14 @@ const ADVICE: Record<string, string> = {
 };
 
 export const advice = (code: string) => ADVICE[code] ?? "Run it again. If it keeps failing, check the backend log.";
+
+/** Measured tokens as text, or nothing before the first count. Missing provider counts are said, not guessed. */
+export function tokens(usage?: TokenUsage | null): string | null {
+  if (!usage) return null;
+  if (usage.reported_calls === 0) return usage.unreported_calls ? "tokens not reported" : null;
+  const text = `${usage.total_tokens.toLocaleString("en-US")} tokens`;
+  return usage.unreported_calls ? `${text}, ${usage.unreported_calls} calls not reported` : text;
+}
 
 export function seconds(ms: number) {
   const total = Math.round(ms / 1000);

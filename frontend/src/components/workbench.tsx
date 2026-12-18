@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { cancelRun, followRun, getBackend, getRun, listRuns, RunError, signIn, signOut, startRun, type SystemStatus, type ToolInfo } from "@/lib/api";
-import { agentLabel, initialRun, reducer, seconds } from "@/lib/run";
+import { agentLabel, initialRun, reducer, seconds, tokens } from "@/lib/run";
 import type { ApiError, SavedRun } from "@/lib/types";
 import { Flow } from "./flow";
 import { EvidenceList, Failure, Plan, ReportView, SavedRuns, Steps } from "./results";
@@ -216,6 +216,7 @@ export function Workbench() {
             {run.phase !== "idle" && (
               <p className="text-soft tabular-nums">
                 {seconds(run.result?.duration_ms ?? elapsed)}, {run.modelCalls} model calls
+                {tokens(run.tokens) && <span data-testid="tokens">, {tokens(run.tokens)}</span>}
               </p>
             )}
           </div>

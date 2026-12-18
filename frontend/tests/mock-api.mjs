@@ -19,6 +19,10 @@ const result = {
   },
 };
 
+// Running totals as the backend reports them: 1,200 input and 300 output tokens per model call.
+const usage = (calls) => ({ input_tokens: calls * 1200, output_tokens: calls * 300, total_tokens: calls * 1500,
+  reported_calls: calls, unreported_calls: 0 });
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const FINAL = { run_completed: "completed", run_failed: "failed", run_cancelled: "cancelled" };
 const runs = new Map();
@@ -44,6 +48,8 @@ function send(run, type, fields = {}) {
     timestamp: new Date().toISOString(), ...fields };
   run.events.push(event);
   if (FINAL[type]) run.summary.status = FINAL[type];
+  const tokens = fields.result?.token_usage ?? fields.token_usage;
+  if (tokens) run.summary.token_usage = tokens;
   for (const reader of run.readers) {
     write(reader, event);
     if (FINAL[type]) reader.end();
@@ -59,7 +65,7 @@ async function play(run) {
     await sleep(150);
     report();
     calls += 1;
-    send(run, "step_completed", { agent_name, task_id, duration_ms: 1500, model_calls: calls });
+    send(run, "step_completed", { agent_name, task_id, duration_ms: 1500, model_calls: calls, token_usage: usage(calls) });
   };
 
   send(run, "run_started");
@@ -84,13 +90,14 @@ async function play(run) {
   await step("verification", 1, () => send(run, "review", { task_id: 1, review: review("revision_required", ["State the sum."]) }));
   if (objective.includes("fail")) {
     send(run, "step_started", { agent_name: "analyst", task_id: 1, model_calls: calls });
-    return send(run, "run_failed", { error: { code: "workflow_revision_exhausted", message: "A task still requires revision.", request_id: run_id } });
+    return send(run, "run_failed", { error: { code: "workflow_revision_exhausted", message: "A task still requires revision.", request_id: run_id },
+      token_usage: usage(calls + 1) });
   }
   await step("analyst", 1);
   await step("verification", 1, () => send(run, "review", { task_id: 1, review: review("accepted", []) }));
   await step("report");
   await step("finalizer");
-  send(run, "run_completed", { result });
+  send(run, "run_completed", { result: { ...result, token_usage: usage(calls) } });
 }
 
 createServer(async (request, response) => {

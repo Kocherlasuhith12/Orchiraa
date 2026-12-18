@@ -6,15 +6,24 @@ from pydantic import AnyHttpUrl, SecretStr, model_validator, Field, StringConstr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def local_destination(url: AnyHttpUrl) -> bool:
+    """Model servers must run on this machine. host.docker.internal is the container runtime's name for it."""
+    return (url.host in {"localhost", "127.0.0.1", "[::1]", "host.docker.internal"}
+            and not (url.username or url.password or url.query or url.fragment))
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="ORCHIRAA_", env_file=".env", env_file_encoding="utf-8",
         dotenv_filtering="match_prefix", extra="forbid", hide_input_in_errors=True,
     )
 
-    provider: Literal["ollama"] = "ollama"
+    provider: Literal["ollama", "openai_compatible"] = "ollama"
     model: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     ollama_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
+    # A local server with the OpenAI chat completions API, such as LM Studio, llama.cpp or vLLM.
+    openai_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:1234/v1")
+    openai_api_key: SecretStr | None = None
     timeout_seconds: float = Field(default=120, gt=0, le=600)
     max_generation_tokens: int = Field(default=1024, ge=1, le=32768)
     thinking_mode: Literal["auto", "on", "off"] = "auto"
@@ -52,6 +61,9 @@ class Settings(BaseSettings):
     sign_in_window_minutes: int = Field(default=15, ge=1, le=1440)
     allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost", "::1"])
 
+    # OTLP over HTTP, for example http://127.0.0.1:4318. Unset means no telemetry leaves the process.
+    otel_endpoint: AnyHttpUrl | None = None
+
     database_path: Path = Path("data/orchiraa.db")
     model_max_active: int = Field(default=1, ge=1, le=4)
     runs_max_saved: int = Field(default=100, ge=1, le=1000)
@@ -85,14 +97,40 @@ class Settings(BaseSettings):
     @field_validator("ollama_url")
     @classmethod
     def local_server(cls, value: AnyHttpUrl) -> AnyHttpUrl:
-        # host.docker.internal is the container runtime's fixed name for this machine.
-        if (
-            value.host not in {"localhost", "127.0.0.1", "[::1]", "host.docker.internal"}
-            or value.username or value.password or value.query or value.fragment
-            or value.path not in {None, "/"}
-        ):
+        if not local_destination(value) or value.path not in {None, "/"}:
             raise ValueError("Use a loopback or host.docker.internal Ollama origin")
         return value
+
+    @field_validator("openai_url")
+    @classmethod
+    def local_compatible_server(cls, value: AnyHttpUrl) -> AnyHttpUrl:
+        # A path is allowed, because these servers serve the API under /v1.
+        if not local_destination(value):
+            raise ValueError("Use a loopback or host.docker.internal URL for the OpenAI-compatible server")
+        return value
+
+    @field_validator("otel_endpoint", mode="before")
+    @classmethod
+    def empty_means_off(cls, value):
+        # Compose passes an unset variable as an empty string.
+        return None if value == "" else value
+
+    @field_validator("otel_endpoint")
+    @classmethod
+    def local_collector(cls, value: AnyHttpUrl | None) -> AnyHttpUrl | None:
+        # Traces stay on this machine: a local collector, or the compose service named jaeger.
+        if value is not None and (value.path not in {None, "/"} or not (
+                local_destination(value) or (value.host == "jaeger" and not (value.username or value.password
+                                                                              or value.query or value.fragment)))):
+            raise ValueError("Use a loopback, host.docker.internal or jaeger origin for the OTLP endpoint")
+        return value
+
+    @model_validator(mode="after")
+    def thinking_needs_ollama(self):
+        # The OpenAI API can only turn thinking off (reasoning_effort none). Refuse "on" rather than ignore it.
+        if self.provider != "ollama" and self.thinking_mode == "on":
+            raise ValueError("ORCHIRAA_THINKING_MODE=on requires the ollama provider")
+        return self
 
     @field_validator("cors_origins")
     @classmethod

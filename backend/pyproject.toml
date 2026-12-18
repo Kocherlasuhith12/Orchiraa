@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "orchiraa"
-version = "0.8.0"
+version = "0.9.0"
 description = "Local agent execution foundation for Orchiraa"
 requires-python = ">=3.11,<3.12"
 dependencies = [
@@ -12,6 +12,10 @@ dependencies = [
     "langsmith>=0.17,<1",  # Local tracing_context disables environment-enabled tracing.
     "fastapi>=0.121,<1",
     "httpx>=0.28,<0.29",
+    # Traces over OTLP/HTTP, only exported when ORCHIRAA_OTEL_ENDPOINT is set.
+    "opentelemetry-api>=1.46,<2",
+    "opentelemetry-sdk>=1.46,<2",
+    "opentelemetry-exporter-otlp-proto-http>=1.46,<2",
     "pydantic>=2.11,<3",
     "pydantic-settings>=2.16.4,<3",
     "tzdata>=2025.1; sys_platform == 'win32'",

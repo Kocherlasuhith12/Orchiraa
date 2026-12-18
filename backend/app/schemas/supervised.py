@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.schemas.api import TokenUsage
 from app.schemas.workflow import ExecutionPlan, Objective, Point, StrictRecord, Summary, TaskFinding, TaskID, Title
 
 Action = Literal["analyze_task", "verify_task", "revise_task", "generate_report"]
@@ -89,3 +90,4 @@ class SupervisedResponse(StrictRecord):
     model_calls: int
     revisions_performed: int
     duration_ms: int
+    token_usage: TokenUsage

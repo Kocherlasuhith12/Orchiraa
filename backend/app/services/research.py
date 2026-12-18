@@ -20,6 +20,8 @@ from app.schemas.supervised import VerificationOutput
 from app.schemas.workflow import ExecutionPlan, PlanTask
 from app.tools.executor import ToolExecutor, event
 from app.tools.registry import ToolError
+from app.services.usage import TokenMeter, metered
+from app.core.telemetry import Status, StatusCode, detached_span, span
 
 
 class Cursor(TypedDict):
@@ -41,7 +43,8 @@ class ResearchWorkflow:
         self.executor = ToolExecutor(registry, settings, execution_id, self.deadline)
         self.calls = 0
         self.trace: list[AgentEvent] = []
-        self.agent = ResearchAgent(provider, settings.research_max_context_chars, self.dispatch)
+        self.meter = TokenMeter()
+        self.agent = ResearchAgent(metered(provider, self.meter), settings.research_max_context_chars, self.dispatch)
         self.plan: ExecutionPlan | None = None
         self.task: PlanTask | None = None
         self.selection: ToolSelection | None = None
@@ -195,9 +198,11 @@ class ResearchWorkflow:
                 self.emit("step_started", agent_name=name, model_calls=self.calls,
                           task_id=None if name == "supervisor" else task_id(name))
                 known = len(self.executor.evidence)
-                await execute()
+                with span(f"research.step {name}", **{"gen_ai.agent.name": name}):
+                    await execute()
                 step = AgentEvent(agent_name=name, task_id=task_id(name),
-                                  duration_ms=int((monotonic()-started)*1000), model_calls=self.calls)
+                                  duration_ms=int((monotonic()-started)*1000), model_calls=self.calls,
+                                  token_usage=self.meter.total())
                 self.trace.append(step)
                 if name == "planner":
                     self.emit("plan", plan=self.plan)
@@ -238,7 +243,8 @@ class ResearchWorkflow:
                 plan=self.plan, research_findings=list(self.research.values()), evidence=list(self.executor.evidence.values()),
                 analysis_findings=list(self.findings.values()), verification_results=self.reviews, final_report=self.report,
                 tool_execution_trace=self.executor.trace, agent_execution_trace=self.trace, model_calls=self.calls,
-                tool_calls=len(self.executor.trace), steps_executed=len(self.trace), duration_ms=int((monotonic()-self.start)*1000))
+                tool_calls=len(self.executor.trace), steps_executed=len(self.trace), duration_ms=int((monotonic()-self.start)*1000),
+                token_usage=self.meter.total())
         except (Exception, asyncio.CancelledError) as exc:
             code = exc.code if isinstance(exc, AppError) else "internal_error"
             if isinstance(exc, asyncio.CancelledError):
@@ -272,14 +278,27 @@ async def report_research(provider, settings, registry, execution_id, request,
                             timestamp=datetime.now(timezone.utc), **fields))
 
     emit("run_started")
-    try:
-        result = await ResearchWorkflow(provider, settings, registry, execution_id, request, emit).run()
-    except Exception as exc:
-        # The caller has already been answered, so the failure must travel as a sanitized event.
-        known = exc if isinstance(exc, AppError) else AppError()
-        emit("run_failed", error=ErrorDetail(code=known.code, message=known.message, request_id=execution_id))
-    else:
-        emit("run_completed", result=result)
+    workflow = None
+    # Its own trace, linked to the request that started it: the run outlives that request.
+    with detached_span("research.run", **{"orchiraa.execution_id": str(execution_id)}) as current:
+        try:
+            workflow = ResearchWorkflow(provider, settings, registry, execution_id, request, emit)
+            result = await workflow.run()
+        except Exception as exc:
+            # The caller has already been answered, so the failure must travel as a sanitized event.
+            known = exc if isinstance(exc, AppError) else AppError()
+            current.set_attribute("error.type", known.code)
+            current.set_status(Status(StatusCode.ERROR))
+            # Tokens spent before the failure still count.
+            usage = workflow.meter.total() if workflow else None
+            emit("run_failed", error=ErrorDetail(code=known.code, message=known.message, request_id=execution_id),
+                 token_usage=usage)
+        else:
+            usage = result.token_usage
+            emit("run_completed", result=result)
+        if usage is not None:
+            current.set_attribute("gen_ai.usage.input_tokens", usage.input_tokens)
+            current.set_attribute("gen_ai.usage.output_tokens", usage.output_tokens)
 
 
 async def stream_research(provider, settings, registry, execution_id, request,

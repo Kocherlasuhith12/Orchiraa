@@ -9,10 +9,14 @@ then starts the deployed version again and checks it.
 .PARAMETER Backup
 A file name in data\backups, as deploy.ps1 printed it.
 
+.PARAMETER To
+The version to start after the restore. Defaults to the deployed one. Name the earlier version when its
+rollback failed because the newer version had already upgraded the database.
+
 .PARAMETER Force
 Restore even if runs are active, or if the current database is damaged and cannot be backed up first.
 #>
-param([Parameter(Mandatory = $true)] [string] $Backup, [switch] $Force)
+param([Parameter(Mandatory = $true)] [string] $Backup, [string] $To, [switch] $Force)
 
 trap { Write-Host "ERROR: $_" -ForegroundColor Red; exit 2 }
 . "$PSScriptRoot\common.ps1"
@@ -23,7 +27,8 @@ if ($name -notmatch '^[\w.-]+\.db$' -or -not (Test-Path (Join-Path $BackupDir $n
 }
 $state = Get-DeployState
 if (-not $state.current) { throw 'Nothing is deployed. Run deploy.ps1 first.' }
-$tag = $state.current
+$tag = if ($To) { $To } else { $state.current }
+if (-not (Test-ImagesExist $tag)) { throw "The images for $tag are not on this PC." }
 
 if (Get-ContainerId 'backend') {
     $counts = $null
@@ -80,6 +85,10 @@ Write-Step "Starting $tag"
 $failures = @(Start-Release $tag)
 $safetyName = if ($safety) { $safety.name } else { $null }
 if ($failures.Count -eq 0) {
+    if ($tag -ne $state.current) {
+        $state.previous = $state.current
+        $state.current = $tag
+    }
     Save-DeployState $state 'restore' $tag 'ok' $safetyName
     Write-Step "Restored $name on $tag"
     exit 0

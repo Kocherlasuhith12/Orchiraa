@@ -16,6 +16,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.core.telemetry import trace
 from app.core.security import COOKIE, OPEN_PATHS
 from app.schemas.api import ErrorDetail, ErrorResponse
 
@@ -83,8 +84,9 @@ class RequestBoundary:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-
         request_id = uuid4()
+        # FastAPI opens the server span itself. Adding the request ID correlates traces with logs and error bodies.
+        trace.get_current_span().set_attribute("orchiraa.request_id", str(request_id))
         scope.setdefault("state", {})["request_id"] = request_id
         started = perf_counter_ns()
         status = 499

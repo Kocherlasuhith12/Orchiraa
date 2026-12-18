@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from app.schemas.api import TokenUsage
 from app.schemas.workflow import StrictRecord
 
 RunStatus = Literal["running", "completed", "failed", "cancelled", "interrupted"]
@@ -14,6 +15,8 @@ class RunSummary(StrictRecord):
     status: RunStatus
     created_at: datetime
     finished_at: datetime | None
+    # Latest measured totals. None while no step has finished, and for runs saved before 0.9.0.
+    token_usage: TokenUsage | None = None
 
 
 class RunList(StrictRecord):

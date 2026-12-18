@@ -31,6 +31,11 @@ test("shows each step live, then the cited report", async ({ page }) => {
 
   await expect(status(page)).toHaveText("Finished");
   await expect(page.getByRole("heading", { name: "The sum is 405" })).toBeVisible();
+  // 11 model calls at 1,500 measured tokens each, as the backend reports them.
+  await expect(page.getByTestId("tokens")).toHaveText(", 16,500 tokens");
+  await expect(page.getByRole("list", { name: "Saved runs" })).toContainText("Finished");
+  await expect(page.getByRole("list", { name: "Saved runs" }).getByRole("button", { name: /Add two numbers/ }).first())
+    .toContainText("16,500 tokens");
   await expect(page.getByText("Accepted after 2 reviews")).toBeVisible();
   await expect(page.getByRole("list", { name: "Steps" }).getByRole("listitem")).toHaveCount(11);
   await expect(page.locator(".stage", { hasText: "Analyze" })).toBeVisible();
@@ -47,6 +52,8 @@ test("names the failed step and keeps the evidence", async ({ page }) => {
   const box = alert(page, "Stopped at “Analyze”");
   await expect(box).toContainText("The reviewer did not accept the answer");
   await expect(box).toContainText(/request [0-9a-f-]{36}/);
+  // Tokens spent before the failure still show: 7 completed calls plus the failing one.
+  await expect(page.getByTestId("tokens")).toHaveText(", 12,000 tokens");
   await expect(page.getByRole("heading", { name: "[1] Example article" })).toBeVisible();
 });
 

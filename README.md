@@ -4,7 +4,7 @@
 
 **Multiple Agents. One Intelligence.**
 
-Orchiraa 0.8.0 requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local Ollama inference with read-only tools and returns the captured evidence alongside the report.
+Orchiraa 0.9.0 runs on Ollama or any local server with the OpenAI chat completions API, reports the tokens each run used as the provider measured them, and can send OpenTelemetry traces to a local Jaeger. It requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local inference with read-only tools and returns the captured evidence alongside the report.
 
 ## Start from the folder open in Antigravity
 
@@ -124,6 +124,30 @@ Open http://localhost:3000 and sign in with the token. Both ports listen on 127.
 
 Both images run as non-root users on a read-only file system, without Linux capabilities, and with health checks. The base images are Debian slim, pinned by digest. The backend image installs from the lock file and fails its build if `pip check` fails. The dashboard image is a standalone Next.js build. It calls port 8000 on the page's host name. To point it elsewhere, rebuild with the `NEXT_PUBLIC_API_URL` build argument.
 
+## Switch the model provider
+
+Ollama is the default. To use another local server with the OpenAI chat completions API, set in `.env`:
+
+```text
+ORCHIRAA_PROVIDER=openai_compatible
+ORCHIRAA_OPENAI_URL=http://127.0.0.1:1234/v1
+ORCHIRAA_MODEL=<the model ID the server lists under /v1/models>
+ORCHIRAA_THINKING_MODE=off
+```
+
+Restart the backend, or redeploy. `/api/v1/system/status` then reports `openai_compatible`. From a container, use `http://host.docker.internal:<port>/v1`. Structured steps ask the server for JSON-schema output (`response_format` with `json_schema`), so the server must support it. LM Studio, llama.cpp's server, vLLM and Ollama do. Thinking models such as qwen3 think by default and can spend the whole token budget before answering. `ORCHIRAA_THINKING_MODE=off` sends `reasoning_effort: "none"` to stop that. Leave it at `auto` for a server that rejects that value.
+
+## See traces
+
+Traces are off unless `ORCHIRAA_OTEL_ENDPOINT` is set. To view them in a local Jaeger, add to `.env`:
+
+```text
+COMPOSE_PROFILES=telemetry
+ORCHIRAA_OTEL_ENDPOINT=http://jaeger:4318
+```
+
+Run `docker compose up -d` or `deploy.ps1`, then open http://127.0.0.1:16686 and choose the service `orchiraa-backend`. FastAPI traces each request by route template. Orchiraa adds one span per model call with the provider name and measured token counts, one per tool call, one per research step, and one root span per research run linked to the request that started it. Spans hold IDs, names, statuses, durations and token counts. They never hold objectives, prompts, outputs, tool arguments, excerpts or credentials. Jaeger keeps traces in memory, so a restart clears them. For a backend outside Docker, run Jaeger yourself and set `ORCHIRAA_OTEL_ENDPOINT=http://127.0.0.1:4318`.
+
 ## Deploy and roll back
 
 Deployment targets this PC. Run the scripts from the root in Windows PowerShell:
@@ -133,11 +157,12 @@ Deployment targets this PC. Run the scripts from the root in Windows PowerShell:
 .\infrastructure\rollback.ps1               # back to the version before it
 .\infrastructure\rollback.ps1 -To <tag>     # or to a kept version
 .\infrastructure\restore.ps1 -Backup <file> # put back a database backup
+.\infrastructure\restore.ps1 -Backup <file> -To <tag>  # and start an older version
 ```
 
 `deploy.ps1` refuses uncommitted changes unless you pass `-AllowDirty`, and refuses while runs are active unless you pass `-Force`. It builds both images tagged with the short commit hash, stops the running version, and backs up the saved-runs database to `data\backups`. It then starts the new version and checks it: both containers healthy, the expected image tags running, `/health` ok, 401 without a token, the saved-runs list readable with the token, and the dashboard answering. If a check fails, the previous version starts again by itself. Exit code 0 means deployed, 1 means failed and rolled back, 2 means failed without a rollback or stopped by an error.
 
-`rollback.ps1` only switches the code. Runs saved since the deploy stay. If an older version cannot read the database, for example after a schema change, run `restore.ps1` with the backup that deploy printed. A restore first saves the current database as another backup, and it replaces the database only after the copy passes an integrity check. Runs saved after the restored backup are lost, which is why a rollback never restores on its own.
+`rollback.ps1` only switches the code. Runs saved since the deploy stay. If an older version cannot read the database, for example after a schema change, the rollback fails its checks and prints the command to run: `restore.ps1 -Backup <the deploy's backup> -To <older tag>`. `-To` starts that older version after the restore; without it, the restore starts the deployed version, which would upgrade the database again. 0.9.0 upgrades the database to schema version 2, so a rollback from 0.9.0 to 0.8.0 needs this restore. A restore first saves the current database as another backup, and it replaces the database only after the copy passes an integrity check. Runs saved after the restored backup are lost, which is why a rollback never restores on its own.
 
 `data\deploy\state.json` records the current and previous versions and the last 50 actions. After a successful deploy, the script keeps the images of the current version, the previous one and the last three good deploys, and removes the rest, including images of failed deploys. Backups are not removed. Both folders are git-ignored, and backups hold the same plain text as the database.
 
@@ -147,12 +172,15 @@ Process environment variables take precedence over root `.env`. Copy the example
 
 | Variable | Example or default | Purpose |
 | --- | --- | --- |
-| ORCHIRAA_PROVIDER | ollama | Provider selection, currently one adapter |
+| ORCHIRAA_PROVIDER | ollama | `ollama` or `openai_compatible`. Chosen at startup; restart or redeploy to switch |
+| ORCHIRAA_OPENAI_URL | http://127.0.0.1:1234/v1 | Base URL of a local OpenAI-compatible server (LM Studio, llama.cpp, vLLM, Ollama's `/v1`). Loopback or `host.docker.internal` only |
+| ORCHIRAA_OPENAI_API_KEY | none | Sent as a Bearer token if the local server requires one. Keep it secret |
+| ORCHIRAA_OTEL_ENDPOINT | none | OTLP/HTTP collector origin, for example http://127.0.0.1:4318. Loopback, `host.docker.internal` or `jaeger` only. Empty or unset sends no telemetry |
 | ORCHIRAA_MODEL | qwen3:4b | Required installed model, taken from the example |
 | ORCHIRAA_OLLAMA_URL | http://127.0.0.1:11434 | Loopback HTTP(S) origin for the provider, or `host.docker.internal` from a container |
 | ORCHIRAA_TIMEOUT_SECONDS | 120 | Generation deadline in seconds, above 0 through 600. Also bounds status probes and HTTPX I/O |
 | ORCHIRAA_MAX_GENERATION_TOKENS | 1024 | Integer generation budget sent to Ollama as num_predict, from 1 through 32768 |
-| ORCHIRAA_THINKING_MODE | auto | auto uses the model default. on and off request the corresponding Ollama boolean |
+| ORCHIRAA_THINKING_MODE | auto | auto uses the model default. on and off request the corresponding Ollama boolean. With `openai_compatible`, off sends `reasoning_effort: "none"` and on is refused |
 | ORCHIRAA_UPLOAD_TIMEOUT_SECONDS | 10 | Whole body upload deadline, above 0 through 60 |
 | ORCHIRAA_MAX_BODY_BYTES | 32768 | Raw byte cap, configurable from 64 through 1048576 |
 | ORCHIRAA_CORS_ORIGINS | [] | JSON list of exact browser origins, e.g. ["http://localhost:3000"] |
@@ -210,6 +238,8 @@ Phase 1.1 passed 47 offline tests, with the live test skipped. Three live HTTP r
 | LangGraph | 1.3.4 | Typed state, async nodes and conditional routing |
 | LangSmith SDK | 0.17.0 | Local context manager to disable graph tracing, including when enabled in the environment |
 | Ollama | 0.40.22 | Separate local model server |
+| OpenTelemetry API / SDK / OTLP HTTP exporter | 1.46.2 | Traces, exported only when ORCHIRAA_OTEL_ENDPOINT is set |
+| Jaeger (optional container) | 2.23.0 | Local trace viewer, compose profile `telemetry` |
 
 SQLite comes with Python's standard library. Declared ranges and the test extra live in [pyproject.toml](backend/pyproject.toml). The [Windows Python 3.11 snapshot](backend/requirements-win-py311.lock) pins resolved runtime and test packages. Setuptools builds the editable project. The frontend directory remains reserved.
 

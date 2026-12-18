@@ -11,6 +11,7 @@ from app.orchestration.graph import WorkflowGraph
 from app.orchestration.state import WorkflowState
 from app.providers.base import ModelProvider
 from app.schemas.workflow import WorkflowRunRequest, WorkflowRunResponse
+from app.services.usage import TokenMeter, metered
 
 
 class WorkflowService:
@@ -27,7 +28,8 @@ class WorkflowService:
                               task_results=[], current_task_index=0, step_count=0, model_calls=0,
                               max_tasks=limit, max_model_calls=settings.workflow_max_model_calls,
                               max_steps=limit + 2, status="running")
-        graph = WorkflowGraph(self.provider, settings.workflow_max_context_chars)
+        meter = TokenMeter()
+        graph = WorkflowGraph(metered(self.provider, meter), settings.workflow_max_context_chars)
         graph.event("workflow.started", state, status="running")
 
         def elapsed() -> int:
@@ -50,7 +52,8 @@ class WorkflowService:
             response = WorkflowRunResponse(execution_id=execution_id, status="completed",
                                           objective=request.objective, plan=final["plan"],
                                           findings=final["task_results"], model_calls=final["model_calls"],
-                                          steps_executed=final["step_count"], duration_ms=elapsed())
+                                          steps_executed=final["step_count"], duration_ms=elapsed(),
+                                          token_usage=meter.total())
         except (Exception, asyncio.CancelledError) as exc:
             code = exc.code if isinstance(exc, AppError) else "internal_error"
             if isinstance(exc, asyncio.CancelledError):

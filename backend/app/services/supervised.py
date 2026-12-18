@@ -12,6 +12,7 @@ from app.orchestration.supervised import SupervisedGraph, SupervisedRun
 from app.providers.base import ModelProvider
 from app.schemas.supervised import SupervisedResponse
 from app.schemas.workflow import WorkflowRunRequest
+from app.services.usage import TokenMeter, metered
 
 
 class SupervisedService:
@@ -48,10 +49,11 @@ class SupervisedService:
         if s.max_tasks > self.settings.supervisor_max_tasks:
             raise BudgetExceeded()
         s.reserve(1, 0)
+        meter = TokenMeter()
         try:
             with tracing_context(enabled=False):
                 async with asyncio.timeout(self.settings.supervisor_timeout_seconds):
-                    result = await SupervisedGraph(self.provider, s).compile().ainvoke(
+                    result = await SupervisedGraph(metered(self.provider, meter), s).compile().ainvoke(
                         {"run": s}, config={"recursion_limit": self.settings.supervisor_max_steps + 1})
         except TimeoutError:
             raise WorkflowTimeout() from None
@@ -63,4 +65,4 @@ class SupervisedService:
             plan=s.plan, findings=s.accepted(), final_report=s.report, execution_trace=s.trace,
             verification_results=[r for item in s.tasks.values() for r in item.reviews],
             steps_executed=s.steps, model_calls=s.calls, revisions_performed=sum(t.revisions for t in s.tasks.values()),
-            duration_ms=(perf_counter_ns()-start)//1_000_000)
+            duration_ms=(perf_counter_ns()-start)//1_000_000, token_usage=meter.total())

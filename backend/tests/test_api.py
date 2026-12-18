@@ -29,7 +29,7 @@ async def test_health_without_provider(api):
     async with api() as client:
         response = await client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "version": "0.8.0"}
+    assert response.json() == {"status": "ok", "version": "0.9.0"}
 
 
 async def test_run_uses_provider_result_and_measured_time(api, monkeypatch):
@@ -44,15 +44,31 @@ async def test_run_uses_provider_result_and_measured_time(api, monkeypatch):
         assert payload["stream"] is False
         assert payload["options"] == {"num_predict": 1024}
         assert "think" not in payload
-        return httpx.Response(200, json={"model": "served-tag", "done": True,
-                                        "message": {"role": "assistant", "content": "Test finding"}})
+        return httpx.Response(200, json={"model": "served-tag", "done": True, "prompt_eval_count": 12,
+                                        "eval_count": 5, "message": {"role": "assistant", "content": "Test finding"}})
 
     async with api(reply) as client:
         response = await client.post(RUN, json={"objective": "  Summarize this  "})
     assert response.status_code == 200
     assert response.json() == {"execution_id": response.headers["X-Request-ID"],
                                "status": "completed", "output": "Test finding",
-                               "model": "served-tag", "duration_ms": 37}
+                               "model": "served-tag", "duration_ms": 37,
+                               "token_usage": {"input_tokens": 12, "output_tokens": 5, "total_tokens": 17,
+                                               "reported_calls": 1, "unreported_calls": 0}}
+
+
+@pytest.mark.parametrize("counts", [{}, {"eval_count": 5}, {"prompt_eval_count": "12", "eval_count": 5},
+                                    {"prompt_eval_count": -1, "eval_count": 5}, {"prompt_eval_count": True, "eval_count": 5}])
+async def test_missing_or_malformed_counts_are_unreported_not_guessed(api, counts):
+    def reply(request):
+        return httpx.Response(200, json={"model": "m", "done": True, **counts,
+                                        "message": {"role": "assistant", "content": "Answer"}})
+
+    async with api(reply) as client:
+        response = await client.post(RUN, json={"objective": "test"})
+    assert response.status_code == 200
+    assert response.json()["token_usage"] == {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+                                              "reported_calls": 0, "unreported_calls": 1}
     assert UUID(response.json()["execution_id"]).version == 4
 
 

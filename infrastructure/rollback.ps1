@@ -45,6 +45,9 @@ if ($failures.Count -eq 0) {
 Write-Warning ("$target failed its checks: " + ($failures -join '; '))
 Show-RecentLogs
 Save-DeployState $state 'rollback' $target 'failed' $null
-$last = @($state.history | Where-Object { $_.backup } | Select-Object -Last 1)
-if ($last) { Write-Warning "If the database is the problem, run restore.ps1 -Backup $($last[0].backup)" }
+$last = @($state.history | Where-Object { $_.backup -and $_.action -eq 'deploy' } | Select-Object -Last 1)
+if ($last) {
+    # A newer version may have upgraded the database. Its deploy backup predates that upgrade.
+    Write-Warning "If the database is the problem, run: .\infrastructure\restore.ps1 -Backup $($last[0].backup) -To $target"
+}
 exit 1
