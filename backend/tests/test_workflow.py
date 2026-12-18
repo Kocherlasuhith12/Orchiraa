@@ -180,7 +180,7 @@ async def test_workflow_deadline_and_client_cancellation(api, clean_environment)
 
 
 async def test_concurrent_runs_isolate_state(api):
-    async with api(backend(2, [])) as client:
+    async with api(backend(2, []), model_max_active=2) as client:
         a, b = await asyncio.gather(*(client.post(PATH, json={"objective": obj}) for obj in ["A", "B"]))
     assert a.json()["plan"]["objective"] == "A" and b.json()["plan"]["objective"] == "B"
     assert a.json()["execution_id"] != b.json()["execution_id"]

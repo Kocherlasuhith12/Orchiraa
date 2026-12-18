@@ -47,10 +47,13 @@ class Settings(BaseSettings):
 
     api_token: SecretStr | None = None
     session_hours: int = Field(default=12, ge=1, le=168)
+    rate_limit_per_minute: int = Field(default=120, ge=10, le=10000)
+    sign_in_attempts: int = Field(default=5, ge=1, le=100)
+    sign_in_window_minutes: int = Field(default=15, ge=1, le=1440)
     allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost", "::1"])
 
     database_path: Path = Path("data/orchiraa.db")
-    runs_max_active: int = Field(default=1, ge=1, le=4)
+    model_max_active: int = Field(default=1, ge=1, le=4)
     runs_max_saved: int = Field(default=100, ge=1, le=1000)
 
     @model_validator(mode="after")

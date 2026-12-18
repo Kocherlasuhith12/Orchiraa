@@ -8,6 +8,7 @@ from app.api.boundary import ApiCors, RequestBoundary, register_handlers
 from app.api.routes import router
 from app.core.config import Settings
 from app.core.logging import configure_logging
+from app.core.limits import ModelSlots, RateLimit, SignInGuard
 from app.core.security import Credentials
 from app.providers.ollama import OllamaProvider
 from app.services.runs import RunManager
@@ -26,7 +27,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             base_url=str(config.ollama_url), timeout=config.timeout_seconds, trust_env=False,
         ) as client:
             app.state.provider = OllamaProvider(client, config)
-            app.state.runs = RunManager(RunStore(config.database_path, config.runs_max_saved), config)
+            app.state.runs = RunManager(RunStore(config.database_path, config.runs_max_saved), config,
+                                        app.state.model_slots)
             try:
                 yield
             finally:
@@ -36,11 +38,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Orchiraa", version=version("orchiraa"), lifespan=lifespan)
     app.state.settings = config
     app.state.credentials = Credentials(config.api_token, config.session_hours * 3600)
+    app.state.rate_limit = RateLimit(config.rate_limit_per_minute)
+    app.state.sign_in_guard = SignInGuard(config.sign_in_attempts, config.sign_in_window_minutes * 60)
+    app.state.model_slots = ModelSlots(config.model_max_active)
     register_handlers(app)
     app.include_router(router)
     app.add_middleware(RequestBoundary, settings=config)
     if config.cors_origins:
         app.add_middleware(ApiCors, allow_origins=config.cors_origins, allow_credentials=True,
                            allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type"],
-                           expose_headers=["X-Request-ID"])
+                           expose_headers=["X-Request-ID", "Retry-After"])
     return app

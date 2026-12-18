@@ -2,7 +2,7 @@
 
 **Multiple Agents. One Intelligence.**
 
-Orchiraa 0.7.0 requires an access token for its API and dashboard. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local Ollama inference with read-only tools and returns the captured evidence alongside the report.
+Orchiraa 0.8.0 requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local Ollama inference with read-only tools and returns the captured evidence alongside the report.
 
 ## Start from the folder open in Antigravity
 
@@ -38,6 +38,8 @@ Invoke-RestMethod "$api/api/v1/agents/run" -Method Post -ContentType 'applicatio
 ```
 
 Every route except `/health` and the interactive docs needs the token. The second and third lines above read it from `.env` and add it to every `Invoke-RestMethod` call in that terminal. In the interactive docs, select **Authorize** and paste the token. The backend refuses to start without a token, and it answers only to the host names in `ORCHIRAA_ALLOWED_HOSTS`.
+
+Each client may send 120 requests a minute. Five wrong tokens in 15 minutes lock that client out of token checks for the rest of the period; an existing dashboard session keeps working. Only one model task runs at a time, whether a saved run or a direct workflow request; others get 409 `run_limit_reached`. Limits reset when the backend restarts.
 
 The first model call may spend time loading weights. If status shows `missing`, compare the configured tag with the installed list. If it shows `unavailable`, start Ollama and check its loopback port. A missing model setting fails application startup. Restart the backend after editing configuration.
 
@@ -124,7 +126,10 @@ Process environment variables take precedence over root `.env`. Copy the example
 | ORCHIRAA_SESSION_HOURS | 12 | Dashboard session length, 1–168 hours |
 | ORCHIRAA_ALLOWED_HOSTS | ["127.0.0.1","localhost","::1"] | Host names the backend answers to. Add a name before serving under it |
 | ORCHIRAA_DATABASE_PATH | data/orchiraa.db | Saved-run database, relative to the working directory |
-| ORCHIRAA_RUNS_MAX_ACTIVE | 1 | Saved runs that may execute at once, 1–4 |
+| ORCHIRAA_MODEL_MAX_ACTIVE | 1 | Saved runs and model requests that may execute at once, 1–4. Renamed from ORCHIRAA_RUNS_MAX_ACTIVE |
+| ORCHIRAA_RATE_LIMIT_PER_MINUTE | 120 | Requests per client per minute, 10–10000, with bursts up to that number |
+| ORCHIRAA_SIGN_IN_ATTEMPTS | 5 | Wrong tokens per client before a lockout, 1–100 |
+| ORCHIRAA_SIGN_IN_WINDOW_MINUTES | 15 | Period for counting wrong tokens, and the lockout length, 1–1440 |
 | ORCHIRAA_RUNS_MAX_SAVED | 100 | Newest runs kept, 1–1000. Older finished runs are removed |
 
 | Workflow variable | Default | Limits |

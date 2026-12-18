@@ -111,6 +111,7 @@ createServer(async (request, response) => {
   for await (const chunk of request) raw += chunk;
   if (url.pathname === "/api/v1/session") {
     if (request.method === "DELETE") session = "";
+    else if (JSON.parse(raw).token === "locked") return refuse(429, "too_many_attempts", "Too many wrong tokens. Wait before trying again.");
     else if (JSON.parse(raw).token !== TOKEN) return refuse(401, "invalid_token", "The access token is not correct.");
     else session = randomUUID();
     response.writeHead(204, { "Set-Cookie": `session=${session}; HttpOnly; SameSite=Strict; Path=/` });

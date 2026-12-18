@@ -102,12 +102,21 @@ class RunNotFound(AppError):
 class RunLimit(AppError):
     status_code = 409
     code = "run_limit_reached"
-    message = "Another run is still active."
+    message = "Another run is still using the model."
 
 
 class RunInterrupted(AppError):
     code = "run_interrupted"
     message = "The backend stopped before this run finished."
+
+
+class TooManyAttempts(AppError):
+    status_code = 429
+    code = "too_many_attempts"
+    message = "Too many wrong tokens. Wait before trying again."
+
+    def __init__(self, retry_after: int):
+        self.retry_after = retry_after
 
 
 class InvalidToken(AppError):

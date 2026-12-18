@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID
 
@@ -5,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 
-from app.core.errors import InvalidToken, ProviderFailure, ProviderTimeout, ProviderUnavailable
+from app.core.errors import InvalidToken, ProviderFailure, TooManyAttempts, ProviderTimeout, ProviderUnavailable
 from app.providers.base import ModelProvider
 from app.schemas.api import ErrorResponse, Health, RunRequest, RunResponse, SignIn, SystemStatus
 from app.schemas.workflow import WorkflowRunRequest, WorkflowRunResponse
@@ -31,6 +32,15 @@ async def get_provider(request: Request) -> ModelProvider:
 Provider = Annotated[ModelProvider, Depends(get_provider)]
 
 
+async def model_slot(request: Request):
+    """Hold a model slot for the whole request, so model routes cannot pile onto the local model."""
+    with request.app.state.model_slots.hold():
+        yield
+
+
+ModelSlot = Depends(model_slot)
+
+
 async def get_runs(request: Request) -> RunManager:
     return request.app.state.runs
 
@@ -50,8 +60,8 @@ async def get_supervised_service(request: Request, provider: Provider) -> Superv
     return SupervisedService(provider, request.app.state.settings)
 
 
-@router.post("/api/v1/workflows/supervised/run", responses={
-    code: {"model": ErrorResponse} for code in (400, 408, 413, 415, 422, 500, 502, 503, 504)
+@router.post("/api/v1/workflows/supervised/run", dependencies=[ModelSlot], responses={
+    code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422, 500, 502, 503, 504)
 })
 async def run_supervised(body: WorkflowRunRequest, request: Request,
                          service: Annotated[SupervisedService, Depends(get_supervised_service)]) -> SupervisedResponse:
@@ -65,7 +75,11 @@ async def run_supervised(body: WorkflowRunRequest, request: Request,
 async def sign_in(body: SignIn, request: Request) -> Response:
     """Exchange the API token for a session cookie that page scripts cannot read."""
     credentials = request.app.state.credentials
+    guard = request.app.state.sign_in_guard
+    if wait := guard.wait(request.state.client):
+        raise TooManyAttempts(wait)
     if not credentials.token_ok(body.token):
+        guard.failed(request.state.client)
         raise InvalidToken()
     response = Response(status_code=204)
     response.set_cookie(COOKIE, credentials.issue(), max_age=credentials.session_seconds, path="/",
@@ -101,16 +115,16 @@ async def system_status(request: Request, provider: Provider) -> SystemStatus:
     return status
 
 
-@router.post("/api/v1/agents/run", responses={
-    code: {"model": ErrorResponse} for code in (400, 408, 413, 415, 422, 500, 502, 503, 504)
+@router.post("/api/v1/agents/run", dependencies=[ModelSlot], responses={
+    code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422, 500, 502, 503, 504)
 })
 async def run_agent(body: RunRequest, request: Request,
                     service: Annotated[ExecutionService, Depends(get_service)]) -> RunResponse:
     return await service.run(body.objective, request.state.request_id)
 
 
-@router.post("/api/v1/workflows/run", responses={
-    code: {"model": ErrorResponse} for code in (400, 408, 413, 415, 422, 500, 502, 503, 504)
+@router.post("/api/v1/workflows/run", dependencies=[ModelSlot], responses={
+    code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422, 500, 502, 503, 504)
 })
 async def run_workflow(body: WorkflowRunRequest, request: Request,
                        service: Annotated[WorkflowService, Depends(get_workflow_service)]) -> WorkflowRunResponse:
@@ -122,33 +136,50 @@ async def available_tools(request: Request) -> ToolCatalog:
     return ToolCatalog(tools=registry(request.app.state.settings).describe())
 
 
-@router.post("/api/v1/workflows/research/run", responses={
-    code: {"model": ErrorResponse} for code in (400, 408, 413, 415, 422, 500, 502, 503, 504)
+@router.post("/api/v1/workflows/research/run", dependencies=[ModelSlot], responses={
+    code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422, 500, 502, 503, 504)
 })
 async def run_research(body: WorkflowRunRequest, request: Request, provider: Provider) -> ResearchResponse:
     settings = request.app.state.settings
     return await ResearchWorkflow(provider, settings, registry(settings), request.state.request_id, body).run()
 
 
-def event_stream(events) -> StreamingResponse:
-    return StreamingResponse(events, media_type="text/event-stream",
-                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+class EventStream(StreamingResponse):
+    """Calls release once the response ends, even if the stream never started."""
+
+    def __init__(self, events, release: Callable[[], None] | None):
+        super().__init__(events, media_type="text/event-stream",
+                         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+        self.release = release
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            if self.release:
+                self.release()
+
+
+def event_stream(events, release: Callable[[], None] | None = None) -> StreamingResponse:
+    return EventStream(events, release)
 
 
 @router.post("/api/v1/workflows/research/stream", response_class=StreamingResponse, responses={
     200: {"model": StreamEvent, "content": {"text/event-stream": {}},
           "description": "Server-sent events. Each data line is one StreamEvent."},
-    **{code: {"model": ErrorResponse} for code in (400, 408, 413, 415, 422)}
+    **{code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422)}
 })
 async def stream_research_run(body: WorkflowRunRequest, request: Request, provider: Provider) -> StreamingResponse:
     """Run research and report progress as it happens. Failures after the start arrive as run_failed events."""
     settings = request.app.state.settings
+    slots = request.app.state.model_slots
+    slots.take()
     events = stream_research(provider, settings, registry(settings), request.state.request_id, body)
-    return event_stream(events)
+    return event_stream(events, release=slots.give_back)
 
 
 @router.post("/api/v1/runs", status_code=202, responses={
-    code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422)
+    code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422, 429)
 })
 async def start_run(body: WorkflowRunRequest, request: Request, provider: Provider, runs: Runs) -> RunSummary:
     """Start a saved research run. It continues when the client disconnects."""

@@ -1,4 +1,34 @@
-# Phase 06 · Operational readiness · 0.7.0
+# Phase 06 · Operational readiness · 0.8.0
+
+## Rate limits · 2026-12-18
+
+See decision 021. Starting tree: `1a2d36b`.
+
+Delivered:
+
+* 120 requests per minute per client, with bursts, on every route. Excess gets 429 `rate_limited` with `Retry-After`.
+* Five wrong tokens in 15 minutes lock a client out of token checks, including the correct token. An existing session keeps working.
+* Saved runs and the five model routes share one model slot. A second model task gets 409 `run_limit_reached`. The setting is renamed `ORCHIRAA_MODEL_MAX_ACTIVE`.
+* Fixed during this work: a wrong Bearer token sent along with a valid session cookie was accepted and not counted. A Bearer header now decides on its own.
+* The dashboard explains rate limits and lockouts.
+
+| Verification command | Observed result |
+| --- | --- |
+| `.\.venv\Scripts\python.exe -m pytest backend/tests -q` | 202 passed, 5 opt-in live skips, three runs in a row |
+| `npm run typecheck`, `npm run lint` | No errors |
+| `npm test` | 13 passed |
+| Separate backend on port 8020: 131 health requests in 0.1 s | 120 × 200, then 429 with Retry-After 1 |
+| Same backend: five wrong Bearer tokens, then the correct one, then sign-in | 401 × 5, then 429 `too_many_attempts` with Retry-After 900, sign-in also 429 |
+| Same backend: direct agent request during a saved run | 409 `run_limit_reached` |
+| Probe log searched for the token | 0 matches |
+
+A flaky test was also fixed: one tampering case changed a signature's last character to "0", which did nothing when it already was "0".
+
+Remaining:
+
+* Limits are in memory and per IP address. They reset on restart. Behind a proxy all clients would share one address.
+* All local programs share 127.0.0.1, so a local program can lock out new sign-ins for 15 minutes.
+
 
 ## Authentication · 2026-12-18
 

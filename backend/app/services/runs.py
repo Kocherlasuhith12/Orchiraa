@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from app.core.config import Settings
-from app.core.errors import RunInterrupted, RunLimit, RunNotFound
+from app.core.errors import RunInterrupted, RunNotFound
+from app.core.limits import ModelSlots
 from app.providers.base import ModelProvider
 from app.schemas.api import ErrorDetail
 from app.schemas.research import StreamEvent
@@ -34,9 +35,10 @@ class LiveRun:
 class RunManager:
     """Runs research in the background. Readers can join, leave and rejoin without affecting a run."""
 
-    def __init__(self, store: RunStore, settings: Settings):
+    def __init__(self, store: RunStore, settings: Settings, slots: ModelSlots):
         self.store = store
         self.settings = settings
+        self.slots = slots
         self.live: dict[UUID, LiveRun] = {}
         self.closing = False
         # Runs still marked as running belong to a backend that stopped without finishing them.
@@ -44,9 +46,12 @@ class RunManager:
             self._interrupt(run_id)
 
     def start(self, run_id: UUID, body: WorkflowRunRequest, provider: ModelProvider) -> RunSummary:
-        if len(self.live) >= self.settings.runs_max_active:
-            raise RunLimit()
-        self.store.create(run_id, body.objective, body.max_tasks)
+        self.slots.take()
+        try:
+            self.store.create(run_id, body.objective, body.max_tasks)
+        except BaseException:
+            self.slots.give_back()
+            raise
         live = self.live[run_id] = LiveRun()
         live.task = asyncio.create_task(report_research(
             provider, self.settings, registry(self.settings), run_id, body, self._save))
@@ -113,6 +118,7 @@ class RunManager:
         except sqlite3.Error as exc:
             self._storage_failed(run_id, exc)
         finally:
+            self.slots.give_back()
             self.live.pop(run_id).notify()
 
     def _interrupt(self, run_id: UUID) -> None:

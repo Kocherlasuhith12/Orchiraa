@@ -141,7 +141,7 @@ async def test_research_rejects_invalid_transitions(api, fault, code):
 
 
 async def test_research_revisions_and_isolation(api):
-    async with api(Script(revision=True)) as client:
+    async with api(Script(revision=True), model_max_active=2) as client:
         responses = await asyncio.gather(*(client.post(PATH, json={"objective": "Calculate"}) for _ in range(2)))
     all_ids = set()
     for r in responses:

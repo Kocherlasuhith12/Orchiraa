@@ -24,6 +24,14 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 021 · In-memory limits per client address
+
+Three limits protect the backend. A token bucket allows 120 requests per minute per client, with bursts. Five wrong tokens in 15 minutes lock that client out of all token checks, including a correct token, so guessing gains nothing; a lockout that still accepted the right token would not slow a guesser down. An existing session cookie keeps working, so a local attacker can block new sign-ins but cannot sign the owner out. A Bearer header decides authentication on its own, so a session cookie cannot hide wrong guesses.
+
+Model routes and saved runs now share one counter of model work, default one. Before 0.8.0 the five direct model routes had no concurrency limit, and parallel calls only queued inside Ollama until they timed out. The stream route takes its slot before responding and returns it when the response ends, even if the stream never started. The setting was renamed from ORCHIRAA_RUNS_MAX_ACTIVE to ORCHIRAA_MODEL_MAX_ACTIVE because it now covers more than saved runs.
+
+Counters live in memory and key on the client IP. That suits one local backend. Behind a proxy every client shares one address, and several backends would need a shared store such as Redis. Both are deployment work for later. Each table holds at most 10,000 clients and drops idle entries when full.
+
 ## 020 · One owner token with a browser session
 
 Saved runs made the API worth protecting. The owner chose a single access token over user accounts. Orchiraa has one operator on one machine, and accounts would add password storage, sign-up and per-user run ownership with no second user to serve.

@@ -29,7 +29,7 @@ def app_for(**config):
 
 
 async def test_routes_need_the_token_except_health_and_docs(clean_environment):
-    app = app_for()
+    app = app_for(sign_in_attempts=100)
     async with client_for(app) as client:
         for path in PROTECTED:
             for headers in [{}, {"Authorization": "Bearer wrong"}, {"Authorization": f"Basic {TOKEN}"},
@@ -90,7 +90,7 @@ def test_session_values_expire_and_resist_tampering():
     assert credentials.session_ok(value)
     assert not Credentials(SecretStr(TOKEN + "y"), 60).session_ok(value)
     later = str(int(expires) + 1000)
-    for forged in [f"{later}.{signature}", f"{expires}.{signature[:-1]}0", f"{expires}.", "", "x.y", f"-1.{signature}",
+    for forged in [f"{later}.{signature}", f"{expires}.{signature[:-1]}{'1' if signature[-1] == '0' else '0'}", f"{expires}.", "", "x.y", f"-1.{signature}",
                    f"{'9' * 20}.{signature}"]:
         assert not credentials.session_ok(forged), forged
     old = str(int(time()) - 1)

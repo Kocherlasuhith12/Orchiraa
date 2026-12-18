@@ -211,6 +211,10 @@ Research contexts include the serialized prompt and output schema. Reports short
 
 `api/boundary.py` checks every request before routing: first the Host name against `ORCHIRAA_ALLOWED_HOSTS`, then a Bearer token or session cookie, unless the path is open. `core/security.py` holds the checks and signs session values. The sign-in route in `api/routes.py` sets the cookie. A router-level `HTTPBearer` dependency only adds the Authorize button to `/docs`; it enforces nothing. Tests set a known token and host list through environment variables in `conftest.py`.
 
+## Limits · 0.8.0
+
+`core/limits.py` holds three small classes. The request boundary applies `RateLimit` right after the host check, before authentication, so floods without credentials are limited too. `SignInGuard` counts wrong tokens from the boundary and the sign-in route. `ModelSlots` is created with the app, not in its lifespan, so tests without lifespan still have it. Model routes hold a slot through a FastAPI dependency. `RunManager` takes a slot when a run starts and returns it in the done callback.
+
 ## Saved runs · 0.6.0
 
 ```mermaid

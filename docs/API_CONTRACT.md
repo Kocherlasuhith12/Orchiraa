@@ -1,4 +1,4 @@
-# HTTP API · 0.7.0
+# HTTP API · 0.8.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless, except saved runs (0.6.0).
 
@@ -13,12 +13,24 @@ Every route except `GET /health`, `/docs` and `/openapi.json` needs credentials.
 
 Missing or wrong credentials return **401** `authentication_required` with `WWW-Authenticate: Bearer`. The backend checks credentials before reading the request body. A Host header whose name is not in `ORCHIRAA_ALLOWED_HOSTS` returns **400** `host_denied`, on every route. Browsers send credentials only from origins listed in `ORCHIRAA_CORS_ORIGINS`.
 
+## Limits (0.8.0)
+
+Limits are counted per client IP address in memory and reset when the backend restarts.
+
+| Limit | Default setting | Response when exceeded |
+| --- | --- | --- |
+| Requests per client, every route including /health | `ORCHIRAA_RATE_LIMIT_PER_MINUTE=120`, bursts up to that number | **429** `rate_limited` with `Retry-After` in seconds |
+| Wrong tokens per client, from sign-in and Bearer headers | `ORCHIRAA_SIGN_IN_ATTEMPTS=5` in `ORCHIRAA_SIGN_IN_WINDOW_MINUTES=15` | **429** `too_many_attempts` with `Retry-After`, for every token check by that client until the oldest counted failure is older than the window, even with the correct token |
+| Model work in progress, across saved runs and the five model routes | `ORCHIRAA_MODEL_MAX_ACTIVE=1` | **409** `run_limit_reached` |
+
+Requests without any credential do not count as wrong tokens. A session cookie keeps working during a lockout, unless the request also carries a Bearer header. When a Bearer header is present, it alone decides. The model routes are `/api/v1/agents/run`, `/api/v1/workflows/run`, `/api/v1/workflows/supervised/run`, `/api/v1/workflows/research/run` and `/api/v1/workflows/research/stream`. Before 0.8.0 these accepted concurrent requests. Browsers can read `Retry-After` through CORS.
+
 ## GET /health
 
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.7.0"}
+{"status":"ok","version":"0.8.0"}
 ```
 
 ## GET /api/v1/system/status
@@ -165,6 +177,9 @@ All application errors share an `error` object with three required fields.
 | 400 | host_denied | Host name is not in ORCHIRAA_ALLOWED_HOSTS |
 | 401 | authentication_required | No valid token or session cookie |
 | 401 | invalid_token | Wrong token sent to POST /api/v1/session |
+| 409 | run_limit_reached | Another run or model request is using the model |
+| 429 | rate_limited | Too many requests from this client |
+| 429 | too_many_attempts | Too many wrong tokens from this client |
 | 408 | upload_timeout | Upload exceeded the configured deadline |
 | 413 | body_too_large | Declared or received bytes exceed the configured cap |
 | 415 | unsupported_media_type | POST without application/json |
@@ -219,7 +234,7 @@ A saved run executes the same research workflow in the background. Closing a con
 
 | Route | Result |
 | --- | --- |
-| `POST /api/v1/runs` | Same body as the research routes. **202** with a run summary. **409** `run_limit_reached` when the active-run limit is in use |
+| `POST /api/v1/runs` | Same body as the research routes. **202** with a run summary. **409** `run_limit_reached` when the model is in use |
 | `GET /api/v1/runs?limit=20` | `{"runs": [...]}`, newest first. limit 1–100 |
 | `GET /api/v1/runs/{run_id}` | One run summary. **404** `run_not_found` |
 | `GET /api/v1/runs/{run_id}/events?after=0` | `text/event-stream`. Saved events with a sequence above `after`, then live ones until the run ends. A finished run's stream closes after its last event |

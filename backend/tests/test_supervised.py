@@ -196,7 +196,7 @@ async def test_cancel_and_refuse_incomplete_finalize(clean_environment):
 
 
 async def test_parallel_requests_have_separate_supervised_state(api):
-    async with api(Replies()) as client:
+    async with api(Replies(), model_max_active=2) as client:
         responses = await asyncio.gather(*(client.post(PATH, json={"objective": obj}) for obj in ["A", "B"]))
     a, b = (SupervisedResponse.model_validate_json(r.content) for r in responses)
     assert (a.plan.objective, b.plan.objective) == ("A", "B")

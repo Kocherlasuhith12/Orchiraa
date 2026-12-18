@@ -105,7 +105,7 @@ test("cancel stops the run on the backend", async ({ page }) => {
 
 test("explains a busy backend and a missing run", async ({ page }) => {
   await run(page, "busy backend");
-  await expect(alert(page, "The run did not start")).toContainText("Open the active run under Saved runs");
+  await expect(alert(page, "The run did not start")).toContainText("Open it under Saved runs");
   await page.goto("/?run=00000000-0000-4000-8000-000000000000");
   await expect(alert(page, "Saved run not found")).toContainText("run_not_found");
 });
@@ -117,6 +117,8 @@ test("asks for the token, rejects a wrong one and signs out", async ({ page }) =
   await expect(page.getByLabel("Research objective")).toHaveCount(0);
   await signIn(page, "wrong-token");
   await expect(alert(page, "That token is not correct.")).toBeVisible();
+  await signIn(page, "locked");
+  await expect(alert(page, "Too many wrong tokens")).toBeVisible();
   await signIn(page);
   await expect(page.getByTestId("backend")).toHaveText("Ready. mock:4b, 1 of 2 tools available");
   await page.getByRole("button", { name: "Sign out" }).click();

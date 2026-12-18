@@ -44,7 +44,10 @@ class ApiCors(CORSMiddleware):
 def register_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def app_error(request: Request, exc: AppError) -> JSONResponse:
-        return error_response(exc.status_code, exc.code, exc.message, request.state.request_id)
+        response = error_response(exc.status_code, exc.code, exc.message, request.state.request_id)
+        if retry_after := getattr(exc, "retry_after", None):
+            response.headers["Retry-After"] = str(retry_after)
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -110,14 +113,31 @@ class RequestBoundary:
             if host not in self.settings.allowed_hosts:
                 await reject(400, "host_denied", "This host name is not allowed.")
                 return
-            credentials = scope["app"].state.credentials
-            if scope["path"] not in OPEN_PATHS and not (
-                credentials.bearer_ok(headers.get("authorization"))
-                or credentials.session_ok(cookie_parser(headers.get("cookie", "")).get(COOKIE))
-            ):
-                await reject(401, "authentication_required", "Sign in or send the API token.",
-                             **{"WWW-Authenticate": "Bearer"})
+            state = scope["app"].state
+            client = scope["client"][0] if scope.get("client") else "unknown"
+            scope["state"]["client"] = client
+            if wait := state.rate_limit.check(client):
+                await reject(429, "rate_limited", "Too many requests. Wait before trying again.",
+                             **{"Retry-After": str(wait)})
                 return
+            if scope["path"] not in OPEN_PATHS:
+                bearer = headers.get("authorization")
+                if bearer and (wait := state.sign_in_guard.wait(client)):
+                    # A locked-out client cannot test tokens at all, not even a correct one.
+                    await reject(429, "too_many_attempts", "Too many wrong tokens. Wait before trying again.",
+                                 **{"Retry-After": str(wait)})
+                    return
+                # A Bearer header decides on its own, so a session cookie cannot cover for wrong guesses.
+                if bearer:
+                    allowed = state.credentials.bearer_ok(bearer)
+                    if not allowed:
+                        state.sign_in_guard.failed(client)
+                else:
+                    allowed = state.credentials.session_ok(cookie_parser(headers.get("cookie", "")).get(COOKIE))
+                if not allowed:
+                    await reject(401, "authentication_required", "Sign in or send the API token.",
+                                 **{"WWW-Authenticate": "Bearer"})
+                    return
             length = headers.get("content-length")
             if length is not None:
                 if not length.isascii() or not length.isdecimal() or len(length) > 20:
