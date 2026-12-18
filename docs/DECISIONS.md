@@ -24,6 +24,12 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 022 · GitHub Actions for the offline checks
+
+CI runs the same commands as a developer: the offline backend suite with `pip check`, then the dashboard's typecheck, lint and browser tests. The backend runs on Windows, the documented platform, and on Linux to catch code tied to Windows. The lock file is a Windows snapshot; on Linux it acts as constraints, so Windows-only packages such as colorama are skipped. Live Ollama and external search tests stay off, so CI needs no secrets or network beyond package downloads.
+
+The workflow has only read access to the repository and does not keep the checkout token. Third-party Actions are pinned to commit hashes, with the tag in a comment, so a moved tag cannot change what runs. Browser traces upload only when a test fails.
+
 ## 021 · In-memory limits per client address
 
 Three limits protect the backend. A token bucket allows 120 requests per minute per client, with bursts. Five wrong tokens in 15 minutes lock that client out of all token checks, including a correct token, so guessing gains nothing; a lockout that still accepted the right token would not slow a guesser down. An existing session cookie keeps working, so a local attacker can block new sign-ins but cannot sign the owner out. A Bearer header decides authentication on its own, so a session cookie cannot hide wrong guesses.

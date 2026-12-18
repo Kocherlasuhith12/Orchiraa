@@ -1,5 +1,7 @@
 # Orchiraa
 
+[![CI](https://github.com/Kocherlasuhith12/Orchiraa/actions/workflows/ci.yml/badge.svg)](https://github.com/Kocherlasuhith12/Orchiraa/actions/workflows/ci.yml)
+
 **Multiple Agents. One Intelligence.**
 
 Orchiraa 0.8.0 requires an access token and limits request rates, token guesses and concurrent model work. It saves research runs, so a dashboard reload or a lost connection no longer stops them. It runs research, supervised, sequential and single-agent workflows. It combines local Ollama inference with read-only tools and returns the captured evidence alongside the report.
@@ -158,6 +160,10 @@ Phase 1.1 passed 47 offline tests, with the live test skipped. Three live HTTP r
 .\.venv\Scripts\python.exe -m pytest backend/tests -m live --live-ollama -q
 .\.venv\Scripts\python.exe -m pip check
 ```
+
+## Continuous integration
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push to main, every pull request, and on demand. The backend job installs from the lock file and runs `pip check` and the offline tests on Windows and Linux. The dashboard job runs typecheck, lint and the browser tests against the mock backend on Linux. Live tests stay skipped, because CI has no Ollama. Each run has read-only repository access and no secrets. Actions are pinned to commit hashes.
 
 ## Dependencies
 

@@ -11,4 +11,4 @@
 
 ## Recommended next increment
 
-Phase 6 added saved research runs in 0.6.0 (decision 019) token authentication in 0.7.0 (decision 020) and rate limits in 0.8.0 (decision 021). CI fits next. Provider switching, token accounting, OpenTelemetry, Docker and deployment remain.
+Phase 6 added saved research runs in 0.6.0 (decision 019) token authentication in 0.7.0 (decision 020) and rate limits in 0.8.0 (decision 021). CI runs the offline checks on every push (decision 022). Docker fits next. Provider switching, token accounting, OpenTelemetry, Docker and deployment remain.
