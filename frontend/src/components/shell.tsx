@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getBackend, listApprovals, RunError, signOut, type SystemStatus, type ToolInfo } from "@/lib/api";
 import { can, type ApiError, type Me } from "@/lib/types";
 import { Icon, Logo, type IconName } from "./icons";
@@ -95,11 +95,26 @@ function Navigation({ pending, onNavigate }: { pending: number; onNavigate: () =
   );
 }
 
+// Whether the sidebar is closed on wide screens, remembered in this browser.
+const SIDEBAR = "orchiraa.sidebar";
+const sidebarListeners = new Set<() => void>();
+function subscribeSidebar(listener: () => void) {
+  sidebarListeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => { sidebarListeners.delete(listener); window.removeEventListener("storage", listener); };
+}
+const sidebarClosed = () => localStorage.getItem(SIDEBAR) === "closed";
+function setSidebarClosed(closed: boolean) {
+  localStorage.setItem(SIDEBAR, closed ? "closed" : "open");
+  sidebarListeners.forEach((listener) => listener());
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [backend, setBackend] = useState<Backend>("checking");
   const [pending, setPending] = useState(0);
   const [open, setOpen] = useState(false);
+  const collapsed = useSyncExternalStore(subscribeSidebar, sidebarClosed, () => false);
   const [notice, setNotice] = useState("");
 
   const lock = useCallback(() => {
@@ -129,14 +144,21 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <SessionContext.Provider value={session}>
-      <div className="min-h-screen lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className={`no-print border-line bg-sidebar lg:sticky lg:top-0 lg:block lg:h-screen lg:overflow-y-auto lg:border-r ${
+      <div className="min-h-screen lg:grid lg:grid-cols-[auto_minmax(0,1fr)]">
+        <aside id="sidebar" data-collapsed={collapsed}
+          className={`sidebar no-print border-line bg-sidebar lg:sticky lg:top-0 lg:block lg:h-screen lg:overflow-x-hidden lg:overflow-y-auto lg:border-r ${
           open ? "block border-b" : "hidden"}`}>
-          <div className="flex min-h-full flex-col gap-5 p-4">
-            <Link href="/" className="hidden items-center gap-2.5 px-1.5 text-ink no-underline lg:flex">
-              <Logo size={28} />
-              <span className="text-lg font-bold tracking-tight">Orchiraa</span>
-            </Link>
+          <div className="flex min-h-full flex-col gap-5 p-4 lg:w-[260px]">
+            <div className="hidden items-center justify-between gap-2 lg:flex">
+              <Link href="/" className="flex items-center gap-2.5 px-1.5 text-ink no-underline">
+                <Logo size={28} />
+                <span className="text-lg font-bold tracking-tight">Orchiraa</span>
+              </Link>
+              <button type="button" className="icon-button" aria-label="Close sidebar" aria-controls="sidebar"
+                aria-expanded={!collapsed} title="Close sidebar" onClick={() => setSidebarClosed(true)}>
+                <Icon name="sidebar" size={20} />
+              </button>
+            </div>
             <Link href="/playground" className="button-link primary justify-center" onClick={() => setOpen(false)}>
               <Icon name="plus" size={16} /> New research
             </Link>
@@ -163,7 +185,13 @@ export function Shell({ children }: { children: ReactNode }) {
               onClick={() => setOpen(!open)}>
               <Icon name="menu" />
             </button>
-            <Link href="/" className="flex items-center gap-2 text-ink no-underline lg:hidden">
+            {collapsed && (
+              <button type="button" className="icon-button hidden lg:grid" aria-label="Open sidebar" aria-controls="sidebar"
+                aria-expanded={false} title="Open sidebar" onClick={() => setSidebarClosed(false)}>
+                <Icon name="sidebar" size={20} />
+              </button>
+            )}
+            <Link href="/" className={`flex items-center gap-2 text-ink no-underline ${collapsed ? "" : "lg:hidden"}`}>
               <Logo size={26} />
               <span className="font-bold">Orchiraa</span>
             </Link>

@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type FormEvent,
+  type KeyboardEvent } from "react";
+import { Answer } from "@/components/chat";
 import { Icon } from "@/components/icons";
 import { Failure } from "@/components/results";
 import { RunList } from "@/components/runs";
@@ -17,9 +18,40 @@ const SUGGESTIONS = [
   ["Today's date", "What is the current date and time in UTC?"],
 ];
 
+// The conversation in this tab: each question is its own saved run. Kept for the tab, so a reload returns to it.
+type Turn = { runId: string; objective: string };
+const CHAT = "orchiraa.chat";
+const chatListeners = new Set<() => void>();
+let cached: { raw: string | null; turns: Turn[] } = { raw: null, turns: [] };
+const EMPTY: Turn[] = [];
+
+function readChat(): Turn[] {
+  const raw = sessionStorage.getItem(CHAT);
+  if (raw !== cached.raw) {
+    let turns: Turn[] = [];
+    try {
+      const parsed = JSON.parse(raw ?? "[]");
+      if (Array.isArray(parsed)) turns = parsed.filter((turn) => typeof turn?.runId === "string" && typeof turn?.objective === "string");
+    } catch { /* A damaged entry starts a new chat. */ }
+    cached = { raw, turns };
+  }
+  return cached.turns;
+}
+
+function writeChat(turns: Turn[]) {
+  sessionStorage.setItem(CHAT, JSON.stringify(turns));
+  chatListeners.forEach((listener) => listener());
+}
+
+function subscribeChat(listener: () => void) {
+  chatListeners.add(listener);
+  return () => void chatListeners.delete(listener);
+}
+
 export default function Dashboard() {
-  const router = useRouter();
   const { me, operate, pending, lock } = useSession();
+  const turns = useSyncExternalStore(subscribeChat, readChat, () => EMPTY);
+  const [settled, setSettled] = useState<Set<string>>(new Set());
   const [runs, setRuns] = useState<SavedRun[] | null>(null);
   const [agents, setAgents] = useState<AgentProfile[] | null>(null);
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -28,9 +60,19 @@ export default function Dashboard() {
   const [error, setError] = useState<ApiError>();
   const [busy, setBusy] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const end = useRef<HTMLDivElement>(null);
   const [uploading, setUploading] = useState(false);
   const [attached, setAttached] = useState<string[]>([]);
   const [upload, setUpload] = useState<{ ok: boolean; text: string }>();
+
+  const chatting = turns.length > 0;
+  const last = turns.at(-1);
+  // One run uses the local model at a time, so the next question waits for the current answer.
+  const answering = !!last && !settled.has(last.runId);
+  const onSettled = useCallback((runId: string) => {
+    setSettled((current) => current.has(runId) ? current : new Set(current).add(runId));
+  }, []);
 
   // A chosen file goes straight to the document store, where the research agents can search it.
   async function attach(event: ChangeEvent<HTMLInputElement>) {
@@ -57,19 +99,35 @@ export default function Dashboard() {
     listTemplates().then(setTemplates, () => {});
   }, []);
 
+  useEffect(() => {
+    if (turns.length) end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [turns.length]);
+
   async function run(event?: FormEvent) {
     event?.preventDefault();
-    if (!objective.trim() || !operate || busy) return;
+    const text = objective.trim();
+    if (!text || !operate || busy || answering) return;
     setBusy(true);
     setError(undefined);
     try {
-      const started = await startRun(objective.trim(), null, templateId || null);
-      router.push(`/monitor?run=${started.run_id}`);
+      const started = await startRun(text, null, templateId || null);
+      writeChat([...turns, { runId: started.run_id, objective: text }]);
+      setObjective("");
     } catch (problem) {
       if (needsSignIn(problem)) return lock();
       setError(errorDetail(problem));
+    } finally {
       setBusy(false);
+      input.current?.focus();
     }
+  }
+
+  function newChat() {
+    writeChat([]);
+    setError(undefined);
+    setObjective("");
+    listRuns(100).then(setRuns, () => {});
+    input.current?.focus();
   }
 
   // Enter sends, Shift+Enter starts a new line.
@@ -86,6 +144,72 @@ export default function Dashboard() {
   const running = runs?.filter((item) => item.status === "running") ?? [];
   const name = me?.username ? me.username.split("@")[0] : "";
 
+  const composer = (
+    <form onSubmit={run} className="composer p-4 pb-3 text-left" aria-label="Ask">
+      <label htmlFor="quick" className="sr-only">What would you like to research?</label>
+      <textarea id="quick" ref={input} rows={chatting ? 1 : 2} maxLength={8000} value={objective} onKeyDown={key}
+        placeholder={!operate ? "Your account can read runs. Ask an admin for the operator role to start them."
+          : answering ? "The agents are answering. You can type your next question."
+          : chatting ? "Ask a follow-up question" : "Ask anything, for example: compare the populations of Tokyo and Delhi"}
+        onChange={(event) => setObjective(event.target.value)} disabled={!operate || busy} />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <label htmlFor="quick-template" className="sr-only">Workflow template</label>
+        <select id="quick-template" value={templateId} disabled={!operate || busy}
+          onChange={(event) => setTemplateId(event.target.value)}
+          className="min-h-9! rounded-full! border-line-strong! bg-panel! py-0! text-sm">
+          <option value="">Standard research</option>
+          {templates.map((item) => <option key={item.template_id} value={item.template_id}>{item.name}</option>)}
+        </select>
+        <input ref={picker} type="file" className="hidden" aria-label="Upload a document"
+          accept=".txt,.md,.markdown,.pdf,text/plain,text/markdown,application/pdf" onChange={attach} />
+        <button type="button" className="pill min-h-9 text-sm" disabled={!operate || uploading}
+          onClick={() => picker.current?.click()}>
+          <Icon name="attach" size={15} /> {uploading ? "Uploading" : "Documents"}
+        </button>
+        {attached.map((title) => (
+          <span key={title} className="chip max-w-56 text-xs" title={title}>
+            <Icon name="check" size={13} /> <span className="truncate">{title}</span>
+          </span>
+        ))}
+        <button type="submit" aria-label="Run workflow" disabled={!operate || busy || answering || !objective.trim()}
+          className="primary ml-auto grid h-11 w-11 place-items-center rounded-full! p-0!">
+          <Icon name="send" size={18} strokeWidth={2.4} />
+        </button>
+      </div>
+      {upload && <p role={upload.ok ? "status" : "alert"} className="mt-2 px-1 text-sm text-soft">{upload.text}</p>}
+    </form>
+  );
+
+  if (chatting) {
+    return (
+      <div className="mx-auto flex max-w-[780px] flex-col gap-8">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-lg font-semibold">Research chat</h1>
+          <button type="button" className="quiet min-h-9! text-sm" onClick={newChat} disabled={answering}
+            title={answering ? "Wait for the answer, or stop it" : undefined}>
+            <span className="flex items-center gap-2"><Icon name="plus" size={15} /> New chat</span>
+          </button>
+        </div>
+        <ol className="flex flex-col gap-8" aria-label="Conversation">
+          {turns.map((turn) => (
+            <li key={turn.runId} className="flex flex-col gap-5">
+              <p className="bubble ml-auto max-w-[85%] whitespace-pre-wrap break-words" data-testid="question">{turn.objective}</p>
+              <Answer runId={turn.runId} onSettled={onSettled} />
+            </li>
+          ))}
+        </ol>
+        {error && <Failure run={{ ...initialRun, phase: "failed", error }} />}
+        <div ref={end} />
+        <div className="sticky bottom-0 -mx-2 bg-gradient-to-t from-ground from-70% to-transparent px-2 pt-6 pb-4">
+          {composer}
+          <p className="mt-2 text-center text-xs text-soft">
+            Each question is a new research run. The agents do not see earlier answers.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <section className="mx-auto flex max-w-[780px] flex-col gap-5 pt-6 text-center sm:pt-12">
@@ -94,38 +218,7 @@ export default function Dashboard() {
           <p className="mt-2 text-soft">What should the agent team research today?</p>
         </div>
 
-        <form onSubmit={run} className="composer p-4 pb-3 text-left">
-          <label htmlFor="quick" className="sr-only">What would you like to research?</label>
-          <textarea id="quick" rows={2} maxLength={8000} value={objective} onKeyDown={key}
-            placeholder={operate ? "Ask anything, for example: compare the populations of Tokyo and Delhi"
-              : "Your account can read runs. Ask an admin for the operator role to start them."}
-            onChange={(event) => setObjective(event.target.value)} disabled={!operate || busy} />
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <label htmlFor="quick-template" className="sr-only">Workflow template</label>
-            <select id="quick-template" value={templateId} disabled={!operate || busy}
-              onChange={(event) => setTemplateId(event.target.value)}
-              className="min-h-9! rounded-full! border-line-strong! bg-panel! py-0! text-sm">
-              <option value="">Standard research</option>
-              {templates.map((item) => <option key={item.template_id} value={item.template_id}>{item.name}</option>)}
-            </select>
-            <input ref={picker} type="file" className="hidden" aria-label="Upload a document"
-              accept=".txt,.md,.markdown,.pdf,text/plain,text/markdown,application/pdf" onChange={attach} />
-            <button type="button" className="pill min-h-9 text-sm" disabled={!operate || uploading}
-              onClick={() => picker.current?.click()}>
-              <Icon name="attach" size={15} /> {uploading ? "Uploading" : "Documents"}
-            </button>
-            {attached.map((title) => (
-              <span key={title} className="chip max-w-56 text-xs" title={title}>
-                <Icon name="check" size={13} /> <span className="truncate">{title}</span>
-              </span>
-            ))}
-            <button type="submit" aria-label="Run workflow" disabled={!operate || busy || !objective.trim()}
-              className="primary ml-auto grid h-11 w-11 place-items-center rounded-full! p-0!">
-              <Icon name="send" size={18} strokeWidth={2.4} />
-            </button>
-          </div>
-          {upload && <p role={upload.ok ? "status" : "alert"} className="mt-2 px-1 text-sm text-soft">{upload.text}</p>}
-        </form>
+        {composer}
 
         <div className="flex flex-wrap justify-center gap-2">
           {SUGGESTIONS.map(([label, text]) => (

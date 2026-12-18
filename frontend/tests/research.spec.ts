@@ -255,6 +255,41 @@ test("the composer's Documents button uploads a file directly", async ({ page })
   await page.getByRole("button", { name: "Delete brief.md" }).click();
 });
 
+test("the dashboard answers in place, like a chat", async ({ page }) => {
+  await open(page, "/dashboard");
+  await page.getByLabel("What would you like to research?").fill("Add two numbers");
+  await page.getByLabel("What would you like to research?").press("Enter");
+  const conversation = page.getByRole("list", { name: "Conversation" });
+  await expect(conversation.getByTestId("question")).toHaveText("Add two numbers");
+  await expect(page).toHaveURL(/\/dashboard$/);
+  const answer = conversation.getByRole("article", { name: "Answer" });
+  await expect(answer.getByRole("heading", { name: "The sum is 405" })).toBeVisible();
+  await expect(answer).toHaveAttribute("data-phase", "completed");
+  await expect(answer.getByRole("link", { name: "Example article" })).toHaveAttribute("href", "https://example.org/article");
+  await expect(answer.getByText("16,500 tokens")).toBeVisible();
+  // The steps fold away once the answer is written, and open on request.
+  await answer.getByText(/Worked through 11 steps/).click();
+  await expect(answer.getByRole("list", { name: "Steps" }).getByRole("listitem")).toHaveCount(11);
+
+  // A reload keeps the conversation; a new chat returns to the dashboard.
+  await page.reload();
+  await expect(page.getByRole("list", { name: "Conversation" }).getByTestId("question")).toHaveText("Add two numbers");
+  await page.getByRole("button", { name: "New chat" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /Welcome back/ })).toBeVisible();
+});
+
+test("the sidebar closes and opens, and stays as left", async ({ page }) => {
+  await open(page, "/dashboard");
+  const sidebar = page.locator("#sidebar");
+  await expect(sidebar.getByRole("link", { name: "History" })).toBeVisible();
+  await page.getByRole("button", { name: "Close sidebar" }).click();
+  await expect(sidebar.getByRole("link", { name: "History" })).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Open sidebar" })).toBeVisible();
+  await page.getByRole("button", { name: "Open sidebar" }).click();
+  await expect(sidebar.getByRole("link", { name: "History" })).toBeVisible();
+});
+
 test("an administrator switches a tool off and on", async ({ page }) => {
   await open(page, "/tools");
   const card = page.getByRole("listitem").filter({ hasText: "web_search" });

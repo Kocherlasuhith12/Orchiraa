@@ -1,5 +1,17 @@
 # Phase 10 · Optimization and testing · 0.15.0
 
+## The dashboard answers like a chat, and the sidebar closes · 2026-12-19
+
+The owner wanted answers in the same window, as ChatGPT and Claude show them, and a sidebar that opens and closes.
+
+- Dashboard: asking a question no longer opens the live monitor. The question appears as a bubble, and the answer under it shows what the agents are doing (current step, plan, sources found, the step list), then the cited report in place: title, summary, sections with numbered sources, findings, conclusion and source links. The steps fold into one line once the answer is written. Each answer can be copied or stopped, and links to the full report, evidence and workflow map. The ask box stays at the bottom for the next question, which waits until the current answer ends because one run uses the model at a time. The conversation is kept for the browser tab, so a reload returns to it; "New chat" goes back to the dashboard. Each question is still its own saved run: the agents do not see earlier answers, and the page says so.
+- The model writes the report as one checked JSON object, so the report text appears when the report step ends, not word by word. The progress before it is live.
+- Sidebar: a button beside the logo closes it on wide screens, and a button in the header opens it again. The choice is remembered in the browser. Phones keep the Menu button.
+
+| Check | Result |
+| --- | --- |
+| Frontend | typecheck and lint clean, 27 browser tests passed. New: a dashboard question is answered in place, survives a reload and clears with New chat; the sidebar closes, stays closed after a reload and opens again. Screenshots against the mock backend checked the running and finished answer and the closed sidebar |
+
 ## Working tool switches and a direct document upload · 2026-12-19
 
 The owner found the tool registry looked read-only, and wanted the dashboard's Documents button to upload instead of opening the Knowledge page.
