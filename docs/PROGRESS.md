@@ -13,7 +13,18 @@ Scope chosen by the owner: Cloudflare Tunnel, with sign-up as operators (decisio
 | Config | `docker compose config` and `caddy validate` passed |
 | Frontend | typecheck and lint clean |
 
-Not yet done: a deploy with the proxy, a check that the event stream and per-visitor limits work through it, and a tunnel. Those follow with the owner's approval.
+Pushed in `31328c8`. The first deploy failed: the proxy exited with "exec /usr/bin/caddy: operation not permitted", because the caddy binary carries the NET_BIND_SERVICE file capability and `cap_drop: [ALL]` removed it from the bounding set. The automatic rollback started the old images with the new compose file, which still had the failing proxy, so it failed too and exited 2; the dashboard on port 3000 was down for a few minutes while the backend stayed up. The run database had no schema change, so no restore was needed. Adding back only that capability fixed the start. Checking the running proxy then showed it served any host name: Caddy sorts `respond` after `handle`, so the host check never ran. A `route` block now keeps the written order.
+
+Both fixes were pushed in `06e6e78`. `deploy.ps1 -AllowDirty` deployed it as `06e6e7879426-dirty-20261219133935`, with only the blank line in `backend/tests/test_live.py` uncommitted. It backed up 10 runs and exited 0, including the new proxy checks.
+
+| Check on the deployed proxy | Result |
+| --- | --- |
+| Pages and API on http://localhost:3000 | dashboard 200, `/health` ok with 0.15.0, runs without sign-in 401 |
+| Host names | `evil.example.com` 400, `abc-def.trycloudflare.com` 200, `localhost` and `127.0.0.1` 200 |
+| Visitor address | A failed sign-in with `Cf-Connecting-Ip: 203.0.113.7` was audited from 203.0.113.7. One with only `X-Forwarded-For: 198.51.100.99` was audited from the Docker gateway, so the header was ignored |
+| Event stream | A "2 + 3" run, started and followed through the proxy, streamed `text/event-stream` from run_started to run_completed. It ended within 0.02 s, so this does not show events arriving one by one during a long run |
+
+Not yet done: a tunnel. A quick tunnel would put the app on a public address, and a named one needs the owner's Cloudflare account and domain.
 
 # Phase 10 · Optimization and testing · 0.15.0
 
