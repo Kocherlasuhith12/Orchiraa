@@ -160,7 +160,10 @@ async function play(run) {
   }
   await step("report");
   await step("finalizer");
-  send(run, "run_completed", { result: { ...result, token_usage: usage(calls) } });
+  // A task the reviewer never accepted is published with its open issue as a caveat.
+  const doubt = objective.includes("doubt") ? { final_report: { ...result.final_report, review_limitations: [
+    "Not fully verified, the reviewer still questioned Add the numbers: The source is old"] } } : {};
+  send(run, "run_completed", { result: { ...result, ...doubt, token_usage: usage(calls) } });
 }
 
 createServer(async (request, response) => {

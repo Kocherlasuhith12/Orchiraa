@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import re
+from datetime import datetime, timezone
 from uuid import uuid4
 from time import monotonic
 
@@ -101,6 +102,7 @@ class Script:
         kind = schema["title"]
         data = json.loads(body["messages"][0]["content"].splitlines()[-1])
         self.kinds.append(kind)
+        self.last = getattr(self, "last", {}) | {kind: body["messages"][0]["content"]}
         if kind == "ExecutionPlan":
             answer = dict(objective=data["objective"], tasks=[dict(task_id=1, title="Compute",
                           instruction="Multiply", completion_criteria="State product")])
@@ -176,6 +178,26 @@ async def test_a_report_the_model_cannot_write_publishes_the_checked_findings(ap
         assert report["review_limitations"] == ["See [link removed]"]
     # The report has its own limit, longer than the 120 seconds of every other model call.
     assert script.report_timeout > 120
+
+
+async def test_agents_know_today_and_keep_the_years_asked(api):
+    script = Script()
+    async with api(script) as client:
+        r = await client.post(PATH, json={"objective": "Calculate the 2026 and 2030 values"})
+    assert r.status_code == 200, r.text
+    today = datetime.now(timezone.utc).date().isoformat()
+    for kind in ("ExecutionPlan", "CitedFinding", "VerificationOutput"):
+        data = json.loads(script.last[kind].splitlines()[-1])
+        assert data["current_utc_date"] == today and data["years_asked"] == ["2026", "2030"], kind
+    assert "never replace them with another year" in script.last["ExecutionPlan"]
+    assert "never present older data as current" in script.last["CitedFinding"]
+    assert "without saying how old it is" in script.last["VerificationOutput"]
+    assert "never plan a task that checks" in script.last["ExecutionPlan"]
+    assert "cannot fetch more" in script.last["VerificationOutput"]
+    # An objective without a year gets the date only.
+    async with api(script) as client:
+        await client.post(PATH, json={"objective": "Calculate"})
+    assert "years_asked" not in json.loads(script.last["ExecutionPlan"].splitlines()[-1])
 
 
 async def test_research_revises_a_finding_that_reports_unmet_criteria(api):

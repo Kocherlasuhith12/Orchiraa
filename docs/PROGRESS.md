@@ -26,7 +26,44 @@ Both fixes were pushed in `06e6e78`. `deploy.ps1 -AllowDirty` deployed it as `06
 
 Not yet done: a tunnel. A quick tunnel would put the app on a public address, and a named one needs the owner's Cloudflare account and domain.
 
-# Phase 10 · Optimization and testing · 0.16.0
+# Phase 10 · Optimization and testing · 0.17.0
+
+## Dates, unverified findings and the qwen3:8b default · 2026-12-19
+
+Started from the owner's report that "population of India in 2026" returned 2021 data as current, and that asking again repeated it. Decision 036 has the reasoning.
+
+* The planner, analyst and reviewer get `current_utc_date` and `years_asked`. The planner keeps the years asked and plans no date-checking task. The analyst dates figures that change over time. The reviewer asks for a revision when old data is presented as current, but only for what the same evidence allows.
+* A finding the reviewer still questions after the last revision is published with its issues as "Not fully verified" caveats, instead of failing the run with `workflow_revision_exhausted`. The chat answer and the report page show them above the answer.
+* `qwen3:8b` is the default in `.env.example` and the README. The owner changed the local `.env`.
+
+Model benchmark on this PC (i5-1340P, 15.6 GB, CPU only), with the adapter's settings: JSON schema, temperature 0, thinking off. Scripts and raw results stayed outside the repository.
+
+| Measure | qwen3:4b | qwen3:8b |
+| --- | --- | --- |
+| Passage questions answered correctly (12 answerable, 4 not) | 5 of 16 | 16 of 16 |
+| Supporting quotes copied exactly | 0 of 12 | 12 of 12 |
+| Unanswerable questions declined | 4 of 4 | 4 of 4 |
+| Valid structured output | 16 of 16 | 16 of 16 |
+| Output speed | 11.6 tokens/s | 6.2 tokens/s |
+| Memory when loaded (`ollama ps`) | 3.2 GB | 5.9 GB |
+
+In a first version of the passage test, the schema asked for `found` before the answer, and `qwen3:4b` answered "not found" to all 12 answerable questions. Putting the quote first fixed that for `qwen3:8b`, and helped `qwen3:4b` only once. The v1.2 document answers should keep the quote first.
+
+Research runs through the backend, five questions with checkable answers:
+
+| Run | 0.16.0 rules, qwen3:4b | Date rules, qwen3:8b | 0.17.0, qwen3:8b |
+| --- | --- | --- | --- |
+| 17 × 23 + 4 | 395, calculator only, 0 s | 395, 0 s | 395, 0 s |
+| Eiffel Tower completed | 1889, 113 s | 1889, 343 s | 1889, 334 s, hedged |
+| Capital of Australia | Canberra, 154 s | failed, revisions exhausted | Canberra, 422 s, with a needless date caveat |
+| Days from 2026-01-01 to 2026-12-19 | failed, revisions exhausted | failed, revisions exhausted | completed, but no number: the model checked the date and did not calculate |
+| Population of India in 2026 | failed, revisions exhausted | failed, revisions exhausted | 1.414 billion as of July 2021, said plainly that no 2026 figure was found |
+
+After the last run, the analyst's date rule was narrowed to figures that change over time, because it put a date caveat on Canberra. That change was not run live.
+
+Offline: backend 326 passed, 7 skipped. Frontend: `tsc` and `lint` clean, Playwright 30 passed, including a new test for the warning.
+
+Still open: the model does not chain the date and calculator tools for date arithmetic. Answers are hedged more than they need to be. A run takes 5 to 8 minutes on qwen3:8b.
 
 ## Live checks of 0.15.0 · 2026-12-19
 
@@ -56,7 +93,7 @@ Decision 035. The owner asked for all three fixes.
 | Backend | 325 passed, 7 skipped. New: a report that times out, cites wrongly or contains a link publishes the findings, and its call got the longer limit; a failed second task keeps the first task's finding; a run with no tool is refused on all three routes and saves nothing |
 | Frontend | typecheck and lint clean; Playwright 29 passed. New: a failed answer shows what was found; with every tool off the dashboard warns and the run is refused |
 
-Not deployed yet.
+Deployed the same day as commit a2161e5: deploy.ps1 exit 0, 12 runs backed up, health 0.16.0.
 
 ## The dashboard answers like a chat, and the sidebar closes · 2026-12-19
 

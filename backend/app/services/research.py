@@ -15,7 +15,7 @@ from langsmith import tracing_context
 from app.agents.research import ResearchAgent, ResearchInvalid
 from app.agents.structured import compact
 from app.agents.supervised import structured_prompt
-from app.core.errors import AppError, BudgetExceeded, ContextLimit, InvalidState, RevisionExhausted, StudioError
+from app.core.errors import AppError, BudgetExceeded, ContextLimit, InvalidState, StudioError
 from app.schemas.studio import Approval, ApprovalPolicy, RequestedCall
 from app.providers.base import call_timeout
 from app.schemas.research import (AgentEvent, CitedFinding, CitedReport, PartialResult, PublishedResearchReport,
@@ -73,6 +73,8 @@ async def quick_expression(objective: str) -> str | None:
 REPORT_MARGIN = 5
 FALLBACK_NOTE = ("The model did not finish writing this report in time, so it shows each checked finding as the "
                  "analyst wrote it.")
+UNVERIFIED = "Not fully verified, the reviewer still questioned"
+YEAR = re.compile(r"\b(?:19|20|21)\d{2}\b")
 LINK = re.compile(r"\S*(?:[a-z][a-z0-9+.-]*://|www\.)\S*", re.I)
 
 
@@ -181,14 +183,24 @@ class ResearchWorkflow:
         if decided.status != "approved":
             raise StudioError("approval_rejected" if decided.status == "rejected" else "approval_expired")
 
+    def period(self) -> dict:
+        """Today's date, and the years the objective names. Small models otherwise put their training years in."""
+        period = {"current_utc_date": datetime.now(timezone.utc).date().isoformat()}
+        if years := list(dict.fromkeys(YEAR.findall(self.request.objective))):
+            period["years_asked"] = years
+        return period
+
     async def planning(self):
         schema = ExecutionPlan.model_json_schema()
         schema["properties"]["tasks"]["maxItems"] = self.maximum
         schema["properties"]["objective"]["const"] = self.request.objective
         self.plan = await self.agent.ask(ExecutionPlan, self.instruct("planner",
-            "Plan concise research tasks that can be answered with the available tools. Copy objective exactly."),
-            {"objective": self.request.objective, "tools": [t.name for t in self.executor.registry.describe()
-                                                           if t.available]}, ResearchInvalid, schema)
+            "Plan concise research tasks that can be answered with the available tools. Copy objective exactly. "
+            "Keep every year and period the objective names in the tasks; never replace them with another year. "
+            "Current or latest means as of current_utc_date. current_utc_date is already known: never plan a "
+            "task that checks, computes or compares dates unless the objective asks for one."),
+            {"objective": self.request.objective, **self.period(),
+             "tools": [t.name for t in self.executor.registry.describe() if t.available]}, ResearchInvalid, schema)
         if self.plan.objective != self.request.objective or len(self.plan.tasks) > self.maximum:
             raise ResearchInvalid()
 
@@ -229,8 +241,7 @@ class ResearchWorkflow:
                    for i, r in self.executor.evidence.items() if r.task_id == self.task.task_id}
         # The date stops models judging retrieved dates against their training cutoff. The whole objective is
         # left out because it makes agents answer for parts that this task does not cover.
-        return {"current_utc_date": datetime.now(timezone.utc).date().isoformat(),
-                "task": self.task.model_dump(), "evidence": records}
+        return {**self.period(), "task": self.task.model_dump(), "evidence": records}
 
     async def synthesis(self):
         data = self.inputs()
@@ -249,7 +260,10 @@ class ResearchWorkflow:
             data.update(prior=self.findings[i].model_dump(), feedback=self.reviews[-1].model_dump())
         result = await self.agent.record(CitedFinding, self.instruct("analyst",
             "Interpret the evidence for the completion criterion. Distinguish observations, uncertainty and "
-            "unsupported claims. Cite relevant task evidence only."), data, i, data["evidence"])
+            "unsupported claims. Cite relevant task evidence only. For figures that change over time, such as "
+            "populations or prices, give the date of each figure; if the evidence does not cover the years asked or "
+            "current_utc_date, say so plainly and give the latest figure found with its date; never present older "
+            "data as current. Settled facts need no date caveat."), data, i, data["evidence"])
         self.executor.resolve(result.evidence_ids, i)
         self.findings[i] = result
 
@@ -259,6 +273,10 @@ class ResearchWorkflow:
         self.executor.resolve(finding.evidence_ids, i)
         review = await self.agent.record(VerificationOutput, self.instruct("verification",
             "Review completion, relevance, missing support and contradictions against cited excerpts. "
+            "Request a revision when the finding presents data from before the years asked, or before "
+            "current_utc_date when it says current or latest, without saying how old it is. "
+            "A revision rewrites the finding from the same evidence and cannot fetch more, so request only what "
+            "that evidence allows; a finding that plainly states its data is older or missing is supported. "
             "If supported, accept with issues [] and revision_instruction null. Otherwise request a specific revision."),
             self.inputs() | {"finding": finding.model_dump()}, i, acceptable=finding.criteria_met)
         self.reviews.append(review)
@@ -267,14 +285,17 @@ class ResearchWorkflow:
                 raise ResearchInvalid()
             self.accepted[i] = review
         elif self.revisions >= self.max_revisions:
-            raise RevisionExhausted()
+            # Failing here would discard findings the reader can still judge. The task is closed instead, and the
+            # report carries the reviewer's open issues as an explicit "not fully verified" caveat.
+            event("research.unverified", self.id, status="running")
+            self.accepted[i] = review
         else:
             self.revisions += 1
 
     async def reporting(self):
         if set(self.accepted) != {t.task_id for t in self.plan.tasks}:
             raise InvalidState()
-        caveats = list(dict.fromkeys(s for r in self.accepted.values() for s in r.limitations))
+        caveats = list(dict.fromkeys(s for i, r in self.accepted.items() for s in self.caveats(i, r)))
         # Keep a few seconds of the run's deadline, so the findings can still be published if the writer runs out.
         limit = min(self.cfg.research_report_timeout_seconds, self.deadline - monotonic() - REPORT_MARGIN)
         code = "research_timeout"
@@ -287,6 +308,13 @@ class ResearchWorkflow:
                 code = exc.code
         event("research.report_fallback", self.id, status="running", error_code=code)
         self.report = self.findings_report(caveats)
+
+    def caveats(self, task_id, review):
+        """The review's limitations, led by its open issues when the task closed without the reviewer's acceptance."""
+        if review.verdict == "accepted":
+            return review.limitations
+        title = next(t.title for t in self.plan.tasks if t.task_id == task_id)
+        return [f"{UNVERIFIED} {title}: {issue}"[:320] for issue in review.issues] + review.limitations
 
     def findings_report(self, caveats):
         """Publish the checked findings as the report, when the model could not write one."""

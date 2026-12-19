@@ -24,6 +24,14 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 036 · Agents know today's date, unaccepted findings are published as unverified, and qwen3:8b is the default
+
+0.17.0. Asked for India's population in 2026, the planner rewrote the year as 2023 and the reviewer accepted 2021 data as current. The agents now receive the current UTC date and the years the objective names, and the reviewer asks for a revision when old data is presented as current.
+
+That made the reviewer stricter, and a revision cannot fetch new evidence, so runs began to fail on wording the evidence could not change: with `qwen3:8b`, even "Canberra is the capital of Australia" ran out of revisions. A failed run shows the reader nothing, though the finding and its evidence exist. So the last open review no longer fails the run: the finding is published, its issues lead the reviewer's limitations as "Not fully verified", and the dashboard shows them above the answer. The reader judges with the reviewer's doubt in view, which fits the owner's rule that the product says what it does not know.
+
+A local benchmark on this CPU-only PC (i5-1340P, 15.6 GB) compared the two models with the adapter's settings (JSON schema, temperature 0, thinking off). On 16 questions about short technical passages, 4 of them unanswerable, `qwen3:8b` answered all 16 correctly and copied all 12 supporting quotes exactly; `qwen3:4b` declined 11 answerable questions and copied no quote. Both produced valid JSON every time and declined all 4 unanswerable ones. `qwen3:8b` writes 6.2 tokens a second against 11.6 and needs 5.9 GB loaded against 3.2 GB. Accuracy is the product's aim, so `qwen3:8b` is the default; `qwen3:4b` remains a supported choice for slower machines.
+
 ## 035 · A run that cannot write its report publishes its checked findings
 
 0.16.0. A live run on the CPU-only model ("what is the population of india") finished both tasks with accepted reviews, then failed after 6 minutes: the report call passed the 120-second limit every model call shares. All the checked work was thrown away and the owner saw only an error.

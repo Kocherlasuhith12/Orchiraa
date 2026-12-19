@@ -66,12 +66,25 @@ export function EvidenceList({ evidence, numbers }: { evidence: Evidence[]; numb
   );
 }
 
+/** The reviewer's open issues, when a task closed without its acceptance. The backend leads them with this phrase. */
+export function Unverified({ report }: { report: Report }) {
+  const open = report.review_limitations.filter((text) => text.startsWith("Not fully verified"));
+  if (!open.length) return null;
+  return (
+    <section aria-label="Not fully verified" data-testid="unverified" className="mt-3 border-l-2 border-alarm pl-3">
+      <p className="font-semibold text-alarm">The reviewer did not accept every part of this answer.</p>
+      <ul className="list-disc pl-5">{open.map((text, index) => <li key={index}>{text}</li>)}</ul>
+    </section>
+  );
+}
+
 export function ReportView({ report, numbers }: { report: Report; numbers: Map<string, number> }) {
   const caveats = [...new Set([...report.limitations, ...report.review_limitations])];
   return (
     <article className="max-w-[68ch] space-y-6">
       <header>
         <h2 className="text-3xl font-bold leading-tight">{report.title}</h2>
+        <Unverified report={report} />
         <p className="mt-3 text-lg">{report.executive_summary}</p>
       </header>
       {report.sections.map((section, index) => (

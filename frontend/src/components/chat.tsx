@@ -7,7 +7,7 @@ import { agentLabel, runStatus, seconds, tokens, toolLabel, type Run } from "@/l
 import { useRun } from "@/lib/use-run";
 import { ApprovalCard } from "./approvals";
 import { Icon, Logo } from "./icons";
-import { Failure, isWebLink, FoundBeforeStop, Plan, Steps } from "./results";
+import { Failure, isWebLink, FoundBeforeStop, Plan, Steps, Unverified } from "./results";
 import { errorDetail, useSession } from "./shell";
 
 /** The report as plain text, for the clipboard. */
@@ -125,6 +125,7 @@ export function Answer({ runId, onSettled }: { runId: string; onSettled?: (runId
         {report && (
           <div className="space-y-4 leading-relaxed" data-testid="answer-report">
             <h2 className="text-xl font-semibold tracking-tight">{report.title}</h2>
+            <Unverified report={report} />
             <p>{report.executive_summary}</p>
             {report.sections.map((section, index) => (
               <section key={index}>

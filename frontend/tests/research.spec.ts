@@ -293,6 +293,24 @@ test("a failed answer keeps what was found before it stopped", async ({ page }) 
   await page.getByRole("button", { name: "New chat" }).click();
 });
 
+test("an answer the reviewer never accepted says so above the answer", async ({ page }) => {
+  await open(page, "/dashboard");
+  await page.getByLabel("What would you like to research?").fill("Add these, doubt");
+  await page.getByLabel("What would you like to research?").press("Enter");
+  const answer = page.getByRole("list", { name: "Conversation" }).getByRole("article", { name: "Answer" });
+  await expect(answer).toHaveAttribute("data-phase", "completed");
+  const warning = answer.getByRole("region", { name: "Not fully verified" });
+  await expect(warning).toContainText("The reviewer did not accept every part of this answer.");
+  await expect(warning).toContainText("Add the numbers: The source is old");
+  await page.getByRole("button", { name: "New chat" }).click();
+  // An accepted answer shows no warning.
+  await page.getByLabel("What would you like to research?").fill("Add these");
+  await page.getByLabel("What would you like to research?").press("Enter");
+  await expect(answer).toHaveAttribute("data-phase", "completed");
+  await expect(answer.getByRole("region", { name: "Not fully verified" })).toHaveCount(0);
+  await page.getByRole("button", { name: "New chat" }).click();
+});
+
 test("with every tool off, the dashboard warns and the run is refused", async ({ page }) => {
   await open(page, "/tools");
   // Web search needs setup, so switching the calculator off leaves no tool to call.

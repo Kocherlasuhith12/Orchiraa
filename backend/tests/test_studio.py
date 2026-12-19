@@ -68,7 +68,11 @@ async def test_a_template_limits_tools_and_revisions_and_names_the_run(clean_env
             "tools": ["calculator", "datetime"], "max_revisions": 0})).json()
         run_id = await start(client, template_id=template["template_id"])
         final = (await events(client, run_id))[-1]
-        assert final["type"] == "run_failed" and final["error"]["code"] == "workflow_revision_exhausted"
+        # No revision is allowed, so the questioned finding is published with the reviewer's issue as a caveat.
+        assert final["type"] == "run_completed"
+        caveats = final["result"]["final_report"]["review_limitations"]
+        assert caveats[0].startswith("Not fully verified") and caveats[0].endswith(": Explain")
+        assert [v["verdict"] for v in final["result"]["verification_results"]] == ["revision_required"]
         run = (await client.get(f"{PATH}/{run_id}")).json()
         assert run["template_name"] == "Numbers only" and run["template_id"] == template["template_id"]
         assert run["max_tasks"] == 1

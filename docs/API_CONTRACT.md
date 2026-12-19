@@ -1,4 +1,4 @@
-# HTTP API · 0.16.0
+# HTTP API · 0.17.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless, except saved runs (0.6.0).
 
@@ -64,7 +64,7 @@ Research `step_completed` events and each `agent_execution_trace` entry carry th
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.16.0","registration":true}
+{"status":"ok","version":"0.17.0","registration":true}
 ```
 
 `registration` (0.12.0) says whether `POST /api/v1/register` accepts new accounts. It is true unless `ORCHIRAA_SELF_REGISTRATION=false` (0.13.0).
@@ -257,6 +257,11 @@ Since 0.14.0 the research workflow, through this route, its stream and `POST /ap
 For example, the evidence projection from a successful calculator call contains `{"source_type":"calculator","source_title":"Calculator","source_url":null,"excerpt":"17*23 = 391"}`. A full record also includes the generated evidence, execution, task and tool call IDs, captured timestamp and SHA-256 hash. A written report or published review limitation containing a model-authored link is not published; since 0.16.0 the run then publishes its findings instead, as described below, with each link replaced by `[link removed]`. Links in intermediate findings are not sources. Consumers should render model content and excerpts as plain text.
 
 Errors use the existing correlated ErrorResponse. Unknown tools, invalid arguments, denied destinations, exceeded budgets and exhausted evidence capacity return 422. Unconfigured web search returns 503 if requested. Invalid upstream results, citations or model outputs return 502. Tool and workflow timeouts return 504. Existing provider-specific errors retain their codes.
+
+### Dates and unverified findings (0.17.0)
+
+* **Today's date.** The planner, analyst and verification prompts carry `current_utc_date`, and `years_asked` when the objective names years. The planner keeps those years in its tasks and plans no task that only checks a date.
+* **A finding the reviewer never accepts.** When the reviewer still requests a revision after the run's last permitted one, the run no longer fails with `workflow_revision_exhausted`. The task closes, the run continues, and the report publishes the finding. `review_limitations` then starts with one entry per open issue, each beginning "Not fully verified, the reviewer still questioned" followed by the task title and the issue. `verification_results` keeps the final `revision_required` review. The log records `research.unverified`. The supervised workflow still fails with `workflow_revision_exhausted`.
 
 ### Report fallback, partial results and no tools (0.16.0)
 

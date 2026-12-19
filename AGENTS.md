@@ -1,6 +1,6 @@
 # Working on Orchiraa
 
-Orchiraa turns a research objective into a traceable collaboration between specialized agents. Version 0.16.0 runs single-agent, sequential, supervised and evidence-backed research, with documents and run memory, email accounts and audit, and a dashboard with workflow templates, agent guidance, approvals and tool switches. A run whose report cannot be written publishes its checked findings. Keep changes to each route compatible with its documented contract. Use the roadmap and the owner's current phase to determine scope.
+Orchiraa turns a research objective into a traceable collaboration between specialized agents. Version 0.17.0 runs single-agent, sequential, supervised and evidence-backed research, with documents and run memory, email accounts and audit, and a dashboard with workflow templates, agent guidance, approvals and tool switches. A run whose report cannot be written publishes its checked findings, and a finding the reviewer never accepts is published marked not fully verified. Keep changes to each route compatible with its documented contract. Use the roadmap and the owner's current phase to determine scope.
 
 ## Ownership
 
