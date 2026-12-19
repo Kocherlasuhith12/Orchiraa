@@ -23,7 +23,7 @@ Every route except `GET /health` and `/api/v1/session` needs credentials. The AP
 | `DELETE /api/v1/users/{user_id}` | admin | **204**. **404** `user_not_found` |
 | `GET /api/v1/audit?limit=100&before=<id>` | admin | `{"events": [...]}`, newest first, limit 1–500 |
 
-Since 0.13.0 the `username` of a new account is its email address: up to 64 letters, digits or `._%+-`, an `@`, then a domain with at least one dot, at most 254 characters in all. Surrounding spaces are removed and it is stored in lower case. Sign-in matches it without regard to case, and still accepts the plain usernames of accounts made before 0.13.0. Passwords are 12–256 characters and differ from the email address, else **422** `weak_password`. Passwords are stored as salted scrypt hashes.
+Since 0.13.0 the `username` of a new account is its email address: up to 64 letters, digits or `._%+-`, an `@`, then a domain with at least one dot, at most 254 characters in all. Surrounding spaces are removed and it is stored in lower case. Sign-in matches it without regard to case, and still accepts the plain usernames of accounts made before 0.13.0. New and changed passwords are 8–100 characters (12–256 before 0.18.0) and differ from the email address, else **422** `weak_password`. Sign-in still accepts up to 256, so older passwords keep working. Passwords are stored as salted scrypt hashes.
 
 Roles, each including the one before: **viewer** reads runs, events, documents, tools and status. **operator** also starts and cancels runs, runs the model routes, and uploads or deletes documents. **admin** also manages accounts and reads the audit log. A role too low returns **403** `forbidden`. Every route declares its role, and a test fails if one does not.
 

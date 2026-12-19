@@ -190,7 +190,7 @@ createServer(async (request, response) => {
     if (!/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(username)) {
       return refuse(422, "invalid_request", "Enter a valid email address and a password of up to 256 characters.");
     }
-    if (password.length < 12) return refuse(422, "weak_password", "Use a password of 12 to 256 characters that differs from the email address.");
+    if (password.length < 8 || password.length > 100) return refuse(422, "weak_password", "Use a password of 8 to 100 characters that differs from the email address.");
     if ([...accounts.values()].some((item) => item.username === username)) {
       return refuse(409, "username_taken", "Another account already uses this email address.");
     }
@@ -240,7 +240,7 @@ createServer(async (request, response) => {
     if (request.method === "GET") return json(200, { users: [...accounts.values()].map(shown) });
     if (request.method === "POST") {
       const { username, password, role } = JSON.parse(raw);
-      if (password.length < 12) return refuse(422, "weak_password", "Use a password of 12 to 256 characters that differs from the email address.");
+      if (password.length < 8 || password.length > 100) return refuse(422, "weak_password", "Use a password of 8 to 100 characters that differs from the email address.");
       const item = { user_id: randomUUID(), username, password, role, disabled: false, created_at: new Date().toISOString() };
       accounts.set(item.user_id, item);
       record("user.created", item.user_id);

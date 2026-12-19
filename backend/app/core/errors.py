@@ -160,7 +160,7 @@ class AuthError(AppError):
         "invalid_credentials": (401, "The email or password is not correct."),
         "username_taken": (409, "Another account already uses this email address."),
         "user_not_found": (404, "No account has this ID."),
-        "weak_password": (422, "Use a password of 12 to 256 characters that differs from the email address."),
+        "weak_password": (422, "Use a password of 8 to 100 characters that differs from the email address."),
     }
 
     def __init__(self, code: str):

@@ -39,7 +39,7 @@ export function Users() {
   }
 
   function reset(account: Account) {
-    const next = window.prompt(`New password for ${account.username}, at least 12 characters`);
+    const next = window.prompt(`New password for ${account.username}, 8 to 100 characters`);
     if (next) void act(() => updateUser(account.user_id, { password: next }));
   }
 

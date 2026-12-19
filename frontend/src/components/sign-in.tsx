@@ -15,7 +15,7 @@ function problemText(error: unknown) {
   if (detail?.code === "invalid_token") return "That token is not correct.";
   if (detail?.code === "invalid_credentials") return "That email or password is not correct.";
   if (detail?.code === "username_taken") return "An account with this email already exists. Sign in instead.";
-  if (detail?.code === "weak_password") return "Use a password of 12 to 256 characters that differs from your email.";
+  if (detail?.code === "weak_password") return "Use a password of 8 to 100 characters that differs from your email.";
   if (detail?.code === "registration_disabled") return "New accounts are switched off. Ask an admin to add you.";
   if (detail?.code === "backend_unreachable") return "The backend did not answer. Start it on port 8000.";
   return detail?.message ?? "The page could not read the backend's answer.";
@@ -117,7 +117,7 @@ export function SignInPage() {
               <label htmlFor="confirm">Repeat the password</label>
               <input id="confirm" type="password" autoComplete="new-password" value={confirm}
                 onChange={(event) => setConfirm(event.target.value)} />
-              <p className="text-sm text-soft">12 to 256 characters, different from your email.</p>
+              <p className="text-sm text-soft">8 to 100 characters, different from your email.</p>
             </>}
           </>}
           {problem && <p role="alert" className="text-alarm">{problem}</p>}

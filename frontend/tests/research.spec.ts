@@ -191,7 +191,7 @@ test("an admin adds an account, changes its role and sees the audit log", async 
   await create.getByLabel("Email").fill("otto@example.com");
   await create.getByLabel("Password").fill("short");
   await create.getByRole("button", { name: "Add account" }).click();
-  await expect(alert(page, "12 to 256 characters")).toBeVisible();
+  await expect(alert(page, "8 to 100 characters")).toBeVisible();
   await create.getByLabel("Password").fill("operator-password");
   await create.getByLabel("Role").selectOption("operator");
   await create.getByRole("button", { name: "Add account" }).click();

@@ -146,6 +146,8 @@ async def test_password_rules_and_own_password_change(clean_environment):
                            ({"username": "bad name", "password": PASSWORD, "role": "viewer"}, "invalid_request"),
                            ({"username": "carol@example.com", "password": PASSWORD, "role": "owner"}, "invalid_request"),
                            ({"username": "carol@example.com", "password": "short", "role": "viewer"}, "weak_password"),
+                           ({"username": "carol@example.com", "password": "Mac@123", "role": "viewer"}, "weak_password"),
+                           ({"username": "carol@example.com", "password": "x" * 101, "role": "viewer"}, "weak_password"),
                            ({"username": "carol@example.com", "password": "CAROL@EXAMPLE.COM", "role": "viewer"},
                             "weak_password"),
                            ({"username": "carol@example", "password": PASSWORD, "role": "viewer"}, "invalid_request"),
@@ -154,6 +156,10 @@ async def test_password_rules_and_own_password_change(clean_environment):
             response = await owner.post("/api/v1/users", json=body)
             assert response.json()["error"]["code"] == code, body
             assert PASSWORD not in response.text
+        # 8 and 100 characters are the edges that pass.
+        await make_user(owner, "eight@example.com", "viewer", "Mac@1234")
+        await signed_in(client, "eight@example.com", "Mac@1234")
+        await make_user(owner, "hundred@example.com", "viewer", "x" * 100)
         await make_user(owner, "carol@example.com", "viewer")
         taken = await owner.post("/api/v1/users", json={"username": "CAROL@example.com", "password": PASSWORD, "role": "viewer"})
         assert taken.status_code == 409 and taken.json()["error"]["code"] == "username_taken"

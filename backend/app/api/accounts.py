@@ -33,7 +33,8 @@ Accounts = Annotated[AccountStore, Depends(get_accounts)]
 
 
 def strong(username: str, password: str) -> None:
-    if not 12 <= len(password) <= 256 or password.casefold() == username.casefold():
+    # New and changed passwords only. Sign-in still accepts up to 256 characters, so no older account is locked out.
+    if not 8 <= len(password) <= 100 or password.casefold() == username.casefold():
         raise AuthError("weak_password")
 
 

@@ -28,6 +28,14 @@ Not yet done: a tunnel. A quick tunnel would put the app on a public address, an
 
 # Phase 10 · Optimization and testing · 0.18.0
 
+## Public quick tunnel and shorter passwords · 2026-12-20
+
+Deployed b2337bd (0.18.0): deploy.ps1 exit 0, 18 runs backed up, schema 7, the admin still sees all 18 runs. `ORCHIRAA_VISITOR_RUNS_PER_HOUR=3` was appended to `.env` at the owner's request, without reading the file, and the backend was recreated: the container reports 3.
+
+The owner approved a quick tunnel for this session only, started with `--profile quick-tunnel` and no `.env` change, so a redeploy ends it. Through the public trycloudflare.com address: health 0.18.0, home and sign-in 200, `/api/v1/runs` 401 without a session. A phone-sized headless browser signed in, and got a Secure, HttpOnly session cookie and "Ready. qwen3:8b, 6 of 6 tools available".
+
+The owner found 12 characters too long for new accounts. New and changed passwords are now 8–100 characters. Sign-in still accepts up to 256, so no account is locked out. Backend 334 passed, 7 skipped; Playwright 31 passed.
+
 ## Private work per visitor and an hourly allowance · 2026-12-19
 
 Before opening a public demo, a review found that every account shared one workspace. The owner chose "private per visitor" and "a clear busy message". Decision 037 has the reasoning.
