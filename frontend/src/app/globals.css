@@ -149,20 +149,31 @@
   .step[data-state="active"] { font-weight: 700; color: var(--signal); }
   .step[data-state="failed"] { font-weight: 700; color: var(--alarm); }
 
+  .chip[data-tone="ok"] { border-color: color-mix(in srgb, var(--ok) 45%, transparent); color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 10%, transparent); }
+
+  /* An agent on the topology map: a card with its state, role and time. */
   .stage {
-    width: 160px; height: 68px; padding: 12px 14px; background: var(--raised); color: var(--ink); line-height: 1.3;
-    border: 1px solid var(--line-strong); border-radius: 10px;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 4px;
+    width: 220px; height: 96px; padding: 10px 12px; background: var(--raised); color: var(--ink); line-height: 1.3;
+    border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 6px 20px light-dark(rgba(0,0,0,.06), rgba(0,0,0,.35));
   }
-  .stage strong { font-size: 15px; white-space: nowrap; }
-  .stage p { font-size: 14px; }
-  .stage[data-state="done"] { background: var(--accent-wash); border-color: var(--soft); }
+  .stage strong { font-size: 14px; white-space: nowrap; }
+  .stage p { font-size: 12.5px; }
   .stage[data-state="active"] {
-    background: var(--accent); color: var(--on-accent); border-color: var(--accent);
-    box-shadow: 0 0 0 4px var(--accent-wash), 0 0 32px var(--glow); animation: pulse 1.6s ease-in-out infinite;
+    border-color: var(--ink); box-shadow: 0 0 0 3px var(--accent-wash), 0 0 32px var(--glow);
+    animation: pulse 1.6s ease-in-out infinite;
   }
-  .stage[data-state="failed"] { background: var(--panel); outline: 3px solid var(--alarm); }
+  .stage[data-state="failed"] { border-color: var(--alarm); box-shadow: 0 0 0 3px var(--alarm-wash), 0 0 28px var(--alarm-wash); }
   .stage[data-state="skipped"] { border-style: dashed; opacity: 0.6; }
   .stage .react-flow__handle { opacity: 0; }
+  .topology { background: var(--ground); }
+
+  /* The run trace: one agent per row on a line, as a timeline. */
+  .trace-step { position: relative; padding-left: 26px; }
+  .trace-step::before { content: ""; position: absolute; left: 5px; top: 16px; bottom: -14px; width: 1.5px; background: var(--line-strong); }
+  .trace-step:last-child::before { display: none; }
+  .trace-step > .dot { position: absolute; left: 0; top: 5px; width: 12px; height: 12px; }
 
   .node {
     display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 72px;

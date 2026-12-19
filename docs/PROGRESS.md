@@ -28,6 +28,12 @@ Not yet done: a tunnel. A quick tunnel would put the app on a public address, an
 
 # Phase 10 · Optimization and testing · 0.18.0
 
+## A workspace with a live topology and run trace · 2026-12-20
+
+The owner asked for a layout from a reference image, in the existing theme. The sidebar now has five places (Workspace, Runs, Build, Approvals, Resources), with the model chip, Settings and an account menu at the bottom. A new Resources page links every other screen. The workspace shows the run totals and Analytics at the top, the ask box, a Live Agent Topology map with zoom controls, and a Run Trace panel on wide screens with Live Trace, Evidence and Report tabs. Both follow the chat's question, or else the running or newest run. Frontend only; the API is unchanged.
+
+Typecheck and lint clean. Playwright 30 passed, 1 failed: "a reload returns to the active run" also fails on the previous commit, a timing issue in the test, not this change.
+
 ## Public quick tunnel and shorter passwords · 2026-12-20
 
 Deployed b2337bd (0.18.0): deploy.ps1 exit 0, 18 runs backed up, schema 7, the admin still sees all 18 runs. `ORCHIRAA_VISITOR_RUNS_PER_HOUR=3` was appended to `.env` at the owner's request, without reading the file, and the backend was recreated: the container reports 3.

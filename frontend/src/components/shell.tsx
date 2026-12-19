@@ -46,52 +46,78 @@ export function backendText(backend: Backend) {
   return `Ready. ${backend.status.model}, ${tools} of ${backend.tools.length} tools available`;
 }
 
-const NAV: { group: string; items: { href: string; label: string; icon: IconName }[] }[] = [
-  { group: "Work", items: [
-    { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
-    { href: "/playground", label: "Playground", icon: "play" },
-    { href: "/monitor", label: "Live monitor", icon: "pulse" },
-    { href: "/evidence", label: "Evidence", icon: "evidence" },
-    { href: "/report", label: "Reports", icon: "report" },
-  ] },
-  { group: "Build", items: [
-    { href: "/builder", label: "Workflow builder", icon: "flow" },
-    { href: "/agents", label: "Agent studio", icon: "agents" },
-    { href: "/approvals", label: "Approvals", icon: "shield" },
-  ] },
-  { group: "Library", items: [
-    { href: "/knowledge", label: "Knowledge base", icon: "book" },
-    { href: "/tools", label: "Tool registry", icon: "wrench" },
-    { href: "/history", label: "History", icon: "history" },
-    { href: "/analytics", label: "Analytics", icon: "chart" },
-    { href: "/settings", label: "Settings", icon: "settings" },
-  ] },
+/** The model and its tools in a few words, for the sidebar. The full sentence is its tooltip. */
+export function modelText(backend: Backend) {
+  if (backend === "checking") return "Checking";
+  if (backend === "offline") return "Backend offline";
+  if (backend.status.provider_status !== "available") return "Model server down";
+  if (backend.status.model_status !== "installed") return `${backend.status.model} missing`;
+  const tools = backend.tools.filter((tool) => tool.available).length;
+  return `${backend.status.model} · ${tools}/${backend.tools.length} tools`;
+}
+
+// Five places. Each also lights up for the screens it leads to.
+const NAV: { href: string; label: string; icon: IconName; also: string[] }[] = [
+  { href: "/dashboard", label: "Workspace", icon: "dashboard", also: [] },
+  { href: "/history", label: "Runs", icon: "history", also: ["/monitor", "/evidence", "/report", "/playground"] },
+  { href: "/builder", label: "Build", icon: "flow", also: [] },
+  { href: "/approvals", label: "Approvals", icon: "shield", also: [] },
+  { href: "/resources", label: "Resources", icon: "book", also: ["/knowledge", "/tools", "/agents", "/analytics"] },
 ];
 
 function Navigation({ pending, onNavigate }: { pending: number; onNavigate: () => void }) {
   const path = usePathname();
   return (
-    <nav aria-label="Main" className="space-y-5">
-      {NAV.map(({ group, items }) => (
-        <div key={group}>
-          <p className="mb-1 px-3 text-xs font-semibold text-soft">{group}</p>
-          <ul className="space-y-0.5">
-            {items.map((item) => (
-              <li key={item.href}>
-                <Link href={item.href} className="nav-link" onClick={onNavigate}
-                  aria-current={path === item.href ? "page" : undefined}>
-                  <Icon name={item.icon} size={18} />
-                  <span className="flex-1">{item.label}</span>
-                  {item.href === "/approvals" && pending > 0 && (
-                    <span className="chip" data-tone="accent" data-testid="pending-count">{pending}</span>
-                  )}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+    <nav aria-label="Main">
+      <ul className="space-y-0.5">
+        {NAV.map((item) => (
+          <li key={item.href}>
+            <Link href={item.href} className="nav-link" onClick={onNavigate}
+              aria-current={path === item.href || item.also.includes(path) ? "page" : undefined}>
+              <Icon name={item.icon} size={18} />
+              <span className="flex-1">{item.label}</span>
+              {item.href === "/approvals" && pending > 0 && (
+                <span className="chip" data-tone="accent" data-testid="pending-count">{pending}</span>
+              )}
+            </Link>
+          </li>
+        ))}
+      </ul>
     </nav>
+  );
+}
+
+function ModelChip({ backend, className = "" }: { backend: Backend; className?: string }) {
+  const ready = typeof backend === "object" && backend.status.provider_status === "available"
+    && backend.status.model_status === "installed";
+  return (
+    <p className={`items-center gap-2 rounded-xl border border-line bg-panel px-3 py-2 text-sm text-soft ${className}`}
+      title={backendText(backend)}>
+      <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${ready ? "bg-ok"
+        : backend === "checking" ? "bg-line-strong" : "bg-alarm"}`} />
+      <span data-testid="backend" className="truncate">{modelText(backend)}</span>
+    </p>
+  );
+}
+
+/** The signed-in account under a small menu beside Settings. */
+function Account({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button type="button" className="icon-button" aria-label="Account" aria-expanded={open} title="Account"
+        onClick={() => setOpen(!open)}>
+        <span className="grid h-7 w-7 place-items-center rounded-full bg-accent-wash text-xs font-bold text-ink uppercase" aria-hidden="true">
+          {(me.username ?? "T")[0]}
+        </span>
+      </button>
+      {open && (
+        <div className="card absolute right-0 bottom-12 z-20 w-56 space-y-2 p-3 shadow-xl">
+          <p className="text-sm break-all" data-testid="account">{me.username ?? "Access token"}, {me.role}</p>
+          <button type="button" className="quiet min-h-9! w-full text-sm" onClick={onSignOut}>Sign out</button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -137,6 +163,12 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => clearInterval(timer);
   }, [signedIn, refreshPending]);
 
+  const path = usePathname();
+  // The workspace uses the full width, for its run trace on the right.
+  const wide = path === "/dashboard";
+  // The sidebar's chip is short, so a backend that cannot answer is also explained above the page.
+  const problem = backend === "offline" || (signedIn && (backend.status.provider_status !== "available"
+    || backend.status.model_status !== "installed"));
   const me = signedIn ? backend.me : null;
   const session: Session = {
     backend, me, operate: !me || can(me, "operator"), admin: !!me && can(me, "admin"), pending, refreshPending, lock,
@@ -159,28 +191,23 @@ export function Shell({ children }: { children: ReactNode }) {
                 <Icon name="sidebar" size={20} />
               </button>
             </div>
-            <Link href="/playground" className="button-link primary justify-center" onClick={() => setOpen(false)}>
-              <Icon name="plus" size={16} /> New research
-            </Link>
             <Navigation pending={pending} onNavigate={() => setOpen(false)} />
-            {me && (
-              <div className="mt-auto flex flex-wrap items-center gap-3 rounded-2xl border border-line p-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent-wash text-sm font-bold uppercase" aria-hidden="true">
-                  {(me.username ?? "T")[0]}
-                </span>
-                <p className="min-w-0 flex-1 text-sm break-all" data-testid="account">
-                  {me.username ?? "Access token"}, {me.role}
-                </p>
-                <button type="button" className="quiet min-h-9! w-full text-sm"
-                  onClick={() => signOut().then(() => router.replace("/sign-in"), () => setNotice("Sign out failed."))}>
-                  Sign out
-                </button>
+            <div className="mt-auto space-y-2">
+              <ModelChip backend={backend} className="hidden lg:flex" />
+              <div className="flex items-center gap-1">
+                <Link href="/settings" className="nav-link flex-1" onClick={() => setOpen(false)}
+                  aria-current={path === "/settings" ? "page" : undefined}>
+                  <Icon name="settings" size={18} /> Settings
+                </Link>
+                {me && <Account me={me} onSignOut={() => signOut().then(() => router.replace("/sign-in"),
+                  () => setNotice("Sign out failed."))} />}
               </div>
-            )}
+            </div>
           </div>
         </aside>
         <div className="glow min-w-0">
-          <header className="no-print sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 bg-ground/80 px-4 py-3 backdrop-blur sm:px-8">
+          <header className={`no-print sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 bg-ground/80 px-4 py-3 backdrop-blur sm:px-8 ${
+            collapsed ? "" : "lg:hidden"}`}>
             <button type="button" className="quiet lg:hidden" aria-expanded={open} aria-label="Menu"
               onClick={() => setOpen(!open)}>
               <Icon name="menu" />
@@ -191,19 +218,21 @@ export function Shell({ children }: { children: ReactNode }) {
                 <Icon name="sidebar" size={20} />
               </button>
             )}
-            <Link href="/" className={`flex items-center gap-2 text-ink no-underline ${collapsed ? "" : "lg:hidden"}`}>
+            <Link href="/" className="flex items-center gap-2 text-ink no-underline">
               <Logo size={26} />
               <span className="font-bold">Orchiraa</span>
             </Link>
-            <p className="flex min-w-0 items-center gap-2 rounded-full border border-line bg-panel px-3 py-1.5 text-sm text-soft">
-              <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-                signedIn && backend.status.provider_status === "available" ? "bg-ok"
-                  : backend === "checking" ? "bg-line-strong" : "bg-alarm"}`} />
-              <span data-testid="backend" className="truncate">{backendText(backend)}</span>
-            </p>
+            <ModelChip backend={backend} className={`flex min-w-0 rounded-full! py-1.5! ${collapsed ? "" : "lg:hidden"}`} />
           </header>
           {notice && <p role="alert" className="px-6 pt-4">{notice}</p>}
-          <main className="mx-auto max-w-[1200px] space-y-6 px-4 py-6 sm:px-8">{children}</main>
+          {problem && (
+            <p role="status" className="mx-4 mt-4 rounded-xl border border-alarm bg-alarm-wash px-4 py-2 text-sm sm:mx-8">
+              {backendText(backend)}
+            </p>
+          )}
+          <main className={wide ? "space-y-6 px-4 py-6 sm:px-6" : "mx-auto max-w-[1200px] space-y-6 px-4 py-6 sm:px-8"}>
+            {children}
+          </main>
         </div>
       </div>
     </SessionContext.Provider>

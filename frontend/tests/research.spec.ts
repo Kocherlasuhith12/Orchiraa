@@ -6,6 +6,27 @@ const status = (page: Page) => page.getByTestId("status");
 // Next.js adds its own empty alert for route changes, so match on content.
 const alert = (page: Page, text: string) => page.getByRole("alert").filter({ hasText: text });
 const form = (page: Page) => page.getByRole("form", { name: "Sign in" });
+// The model chip sits in the sidebar on wide screens and in the top bar on narrow ones.
+const backend = (page: Page) => page.getByTestId("backend").filter({ visible: true });
+const READY = "mock:4b · 1/2 tools";
+
+/** The signed-in account, from the menu beside Settings. */
+async function account(page: Page) {
+  const menu = page.getByRole("button", { name: "Account", exact: true });
+  if ((await menu.getAttribute("aria-expanded")) !== "true") await menu.click();
+  return page.getByTestId("account");
+}
+
+async function signOut(page: Page) {
+  await account(page);
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+}
+
+/** Opens a screen listed under Resources. */
+async function resource(page: Page, name: string) {
+  await page.getByRole("link", { name: "Resources", exact: true }).click();
+  await page.getByRole("link", { name, exact: true }).click();
+}
 
 async function signIn(page: Page, token = TOKEN) {
   await page.waitForURL(/\/sign-in/);
@@ -25,10 +46,10 @@ async function signInAs(page: Page, email: string, password: string) {
 /** Opens a page, signing in with the token when the shell asks for it. */
 async function open(page: Page, path: string) {
   await page.goto(path);
-  const ready = page.getByTestId("backend").filter({ hasText: "Ready" });
+  const ready = backend(page).filter({ hasText: "tools" });
   await expect(ready.or(form(page))).toBeVisible();
   if (await form(page).isVisible()) await signIn(page);
-  await expect(page.getByTestId("backend")).toHaveText("Ready. mock:4b, 1 of 2 tools available");
+  await expect(backend(page)).toHaveText(READY);
 }
 
 async function run(page: Page, objective: string, template?: string) {
@@ -49,7 +70,8 @@ test("shows each step live, then the cited report", async ({ page }) => {
   await expect(page.getByTestId("tokens")).toHaveText(", 16,500 tokens");
   await expect(page.getByText("Accepted after 2 reviews")).toBeVisible();
   await expect(page.getByRole("list", { name: "Steps" }).getByRole("listitem")).toHaveCount(11);
-  await expect(page.locator(".stage", { hasText: "Analyze" })).toContainText("Done, 2 times");
+  await expect(page.locator(".stage", { hasText: "Analyze" })).toContainText("Done");
+  await expect(page.locator(".stage", { hasText: "Analyze" })).toContainText("2 times");
 
   await page.getByRole("link", { name: "Read the report" }).click();
   await expect(page.getByRole("heading", { name: "The sum is 405" })).toBeVisible();
@@ -61,7 +83,7 @@ test("shows each step live, then the cited report", async ({ page }) => {
   await page.getByRole("button", { name: "Download Markdown" }).click();
   expect((await download).suggestedFilename()).toBe("the-sum-is-405.md");
 
-  await page.getByRole("link", { name: "History" }).click();
+  await page.getByRole("link", { name: "Runs", exact: true }).click();
   await expect(page.getByRole("list", { name: "Saved runs" }).getByRole("listitem").filter({ hasText: "Add two numbers" }).first())
     .toContainText("16,500 tokens");
   expect(dialogs).toEqual([]);
@@ -118,17 +140,17 @@ test("opens a saved run while another continues", async ({ page }) => {
   await expect(status(page)).toHaveText("Finished");
   await run(page, "hang in the background");
   await expect(status(page)).toHaveText("Run tools, task 1");
-  await page.getByRole("link", { name: "History" }).click();
+  await page.getByRole("link", { name: "Runs", exact: true }).click();
   const saved = page.getByRole("list", { name: "Saved runs" });
   await saved.getByRole("link", { name: "First saved run" }).first().click();
   await expect(status(page)).toHaveText("Finished");
-  await page.getByRole("link", { name: "History" }).click();
+  await page.getByRole("link", { name: "Runs", exact: true }).click();
   await expect(saved.getByRole("listitem").filter({ hasText: "hang in the background" }).first()).toContainText("Running");
   await saved.getByRole("link", { name: "hang in the background" }).first().click();
   await expect(status(page)).toHaveText("Run tools, task 1");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(status(page)).toHaveText("Cancelled");
-  await page.getByRole("link", { name: "History" }).click();
+  await page.getByRole("link", { name: "Runs", exact: true }).click();
   await expect(saved.getByRole("listitem").filter({ hasText: "hang in the background" }).first()).toContainText("Cancelled");
 });
 
@@ -160,8 +182,8 @@ test("asks for the token, rejects a wrong one and signs out", async ({ page }) =
   await expect(alert(page, "Too many wrong tokens")).toBeVisible();
   await signIn(page);
   await page.waitForURL(/\/dashboard$/);
-  await expect(page.getByTestId("backend")).toHaveText("Ready. mock:4b, 1 of 2 tools available");
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(backend(page)).toHaveText(READY);
+  await signOut(page);
   await page.waitForURL(/\/sign-in/);
   await page.goto("/history");
   await page.waitForURL(/\/sign-in\?next=%2Fhistory/);
@@ -172,11 +194,11 @@ test("a viewer reads runs but cannot start them", async ({ page }) => {
   await signInAs(page, "vera@example.com", "wrong-password");
   await expect(alert(page, "That email or password is not correct.")).toBeVisible();
   await signInAs(page, "vera@example.com", "viewer-password");
-  await expect(page.getByTestId("account")).toHaveText("vera@example.com, viewer");
-  await page.getByRole("link", { name: "Playground" }).click();
+  await expect(await account(page)).toHaveText("vera@example.com, viewer");
+  await resource(page, "Playground");
   await expect(page.getByRole("button", { name: "Run research" })).toBeDisabled();
   await expect(page.getByText("Ask an admin for the operator role")).toBeVisible();
-  await page.getByRole("link", { name: "Knowledge base" }).click();
+  await resource(page, "Knowledge base");
   await expect(page.getByText("No documents yet.")).toBeVisible();
   await expect(page.getByLabel("Document file")).toHaveCount(0);
   await page.getByRole("link", { name: "Settings" }).click();
@@ -186,7 +208,7 @@ test("a viewer reads runs but cannot start them", async ({ page }) => {
 
 test("an admin adds an account, changes its role and sees the audit log", async ({ page }) => {
   await open(page, "/settings");
-  await expect(page.getByTestId("account")).toHaveText("Access token, admin");
+  await expect(await account(page)).toHaveText("Access token, admin");
   const create = page.getByRole("form", { name: "New account" });
   await create.getByLabel("Email").fill("otto@example.com");
   await create.getByLabel("Password").fill("short");
@@ -220,7 +242,7 @@ test("explains a rejected request", async ({ page }) => {
 test("explains an offline backend", async ({ page }) => {
   await page.route(`${MOCK}/**`, (route) => route.abort());
   await page.goto("/playground");
-  await expect(page.getByTestId("backend")).toContainText("Backend offline");
+  await expect(backend(page)).toContainText("Backend offline");
   await page.getByRole("button", { name: "Run research" }).click();
   await expect(alert(page, "backend_unreachable")).toContainText("port 8000");
 });
@@ -334,7 +356,7 @@ test("with every tool off, the dashboard warns and the run is refused", async ({
   await page.getByRole("listitem").filter({ hasText: "calculator" }).getByRole("switch").click();
   await expect(page.getByTestId("tools-on")).toHaveText("1 of 2 on");
   await page.goto("/dashboard");
-  await expect(page.getByTestId("backend")).toHaveText("Ready. mock:4b, 0 of 2 tools available");
+  await expect(backend(page)).toHaveText("mock:4b · 0/2 tools");
   await expect(page.getByTestId("no-tools")).toContainText("Every research tool is off");
   await page.getByLabel("What would you like to research?").fill("Add two numbers");
   await page.getByLabel("What would you like to research?").press("Enter");
@@ -350,13 +372,13 @@ test("with every tool off, the dashboard warns and the run is refused", async ({
 test("the sidebar closes and opens, and stays as left", async ({ page }) => {
   await open(page, "/dashboard");
   const sidebar = page.locator("#sidebar");
-  await expect(sidebar.getByRole("link", { name: "History" })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "Runs", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close sidebar" }).click();
-  await expect(sidebar.getByRole("link", { name: "History" })).toBeHidden();
+  await expect(sidebar.getByRole("link", { name: "Runs", exact: true })).toBeHidden();
   await page.reload();
   await expect(page.getByRole("button", { name: "Open sidebar" })).toBeVisible();
   await page.getByRole("button", { name: "Open sidebar" }).click();
-  await expect(sidebar.getByRole("link", { name: "History" })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "Runs", exact: true })).toBeVisible();
 });
 
 test("an administrator switches a tool off and on", async ({ page }) => {
@@ -412,7 +434,7 @@ test("a new visitor signs up with an email, then signs in with it", async ({ pag
   await signUp.getByRole("button", { name: "Create account" }).click();
   await page.waitForURL(/\/dashboard$/);
   // An admin made an account before, so this one is an operator.
-  await expect(page.getByTestId("account")).toHaveText("newcomer@example.com, operator");
+  await expect(await account(page)).toHaveText("newcomer@example.com, operator");
   await expect(page.getByRole("heading", { name: "Welcome back, newcomer" })).toBeVisible();
   await expect(page.getByTestId("pace")).toContainText("Only you and the admins can see your questions");
   // A visitor who has used the hour's questions is told when to come back.
@@ -420,11 +442,11 @@ test("a new visitor signs up with an email, then signs in with it", async ({ pag
   await page.getByLabel("What would you like to research?").press("Enter");
   await expect(page.getByRole("alert").filter({ hasText: "run_quota_reached" })).toContainText("Try again in 42 minutes.");
   // Templates are shared, so a visitor uses them but cannot change them.
-  await page.getByRole("link", { name: "Workflow builder" }).click();
+  await page.getByRole("link", { name: "Build", exact: true }).click();
   await expect(page.getByRole("button", { name: "Save template" })).toBeDisabled();
   await expect(page.getByText("Only an admin can save or delete templates.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOut(page);
   await page.waitForURL(/\/sign-in/);
   await page.getByRole("button", { name: "Create account" }).click();
   await signUp.getByLabel("Email").fill("newcomer@example.com");
@@ -435,7 +457,7 @@ test("a new visitor signs up with an email, then signs in with it", async ({ pag
   await page.getByRole("button", { name: "Sign in", exact: true }).first().click();
   await signInAs(page, "newcomer@example.com", "a long password!");
   await page.waitForURL(/\/dashboard$/);
-  await expect(page.getByTestId("account")).toHaveText("newcomer@example.com, operator");
+  await expect(await account(page)).toHaveText("newcomer@example.com, operator");
 });
 
 test("a template pauses its run until an operator approves", async ({ page }) => {
@@ -488,14 +510,19 @@ test("every screen opens without errors", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await open(page, "/dashboard");
+  // The workspace shows the topology map and the run trace of the newest run.
+  await expect(page.getByRole("region", { name: "Live agent topology" })).toContainText("Live Agent Topology");
+  await expect(page.getByRole("region", { name: "Run trace" })).toContainText("Run Trace");
   for (const [link, heading] of [["Tool registry", "Tool registry"], ["Analytics", "Analytics"], ["Evidence", "Evidence explorer"],
-    ["Reports", "Final report"], ["Live monitor", "Live execution"], ["Workflow builder", "Workflow builder"]]) {
-    await page.getByRole("link", { name: link, exact: true }).click();
+    ["Reports", "Final report"], ["Live monitor", "Live execution"], ["Agent studio", "Agent studio"]]) {
+    await resource(page, link);
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
   }
-  await page.getByRole("link", { name: "Tool registry", exact: true }).click();
+  await page.getByRole("link", { name: "Build", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Workflow builder" })).toBeVisible();
+  await resource(page, "Tool registry");
   await expect(page.getByRole("list", { name: "Tools" })).toContainText("Evaluate a bounded arithmetic expression");
-  await page.getByRole("link", { name: "Analytics", exact: true }).click();
+  await resource(page, "Analytics");
   await expect(page.getByRole("img", { name: /Runs started/ })).toBeVisible();
   expect(errors).toEqual([]);
 });
