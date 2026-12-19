@@ -311,6 +311,23 @@ test("an answer the reviewer never accepted says so above the answer", async ({ 
   await page.getByRole("button", { name: "New chat" }).click();
 });
 
+test("the end of an answer is not hidden behind the ask box", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await open(page, "/dashboard");
+  await page.getByLabel("What would you like to research?").fill("Add these, doubt");
+  await page.getByLabel("What would you like to research?").press("Enter");
+  const answer = page.getByRole("list", { name: "Conversation" }).getByRole("article", { name: "Answer" });
+  await expect(answer).toHaveAttribute("data-phase", "completed");
+  // A finished answer brings its sources into view, above the ask box.
+  const last = answer.getByRole("link", { name: "Example article" });
+  const ask = page.getByRole("form", { name: "Ask" });
+  await expect(async () => {
+    const [a, b] = [await last.boundingBox(), await ask.boundingBox()];
+    expect(a && b && a.y + a.height <= b.y).toBe(true);
+  }).toPass({ timeout: 5000 });
+  await page.getByRole("button", { name: "New chat" }).click();
+});
+
 test("with every tool off, the dashboard warns and the run is refused", async ({ page }) => {
   await open(page, "/tools");
   // Web search needs setup, so switching the calculator off leaves no tool to call.

@@ -354,7 +354,9 @@ class ResearchWorkflow:
 
     async def written_report(self, caveats):
         ids = list(dict.fromkeys(i for f in self.findings.values() for i in f.evidence_ids))
-        instruction = self.instruct("report", "Write concise sections covering every task. Cite supplied IDs in the "
+        instruction = self.instruct("report", "Make the title the answer itself in a short sentence, such as "
+                                    "'Canberra is the capital of Australia', never a label like 'Task summary'. "
+                                    "Write concise sections covering every task. Cite supplied IDs in the "
                                     "evidence_ids fields. Use plain text without links. Preserve uncertainties and "
                                     "review limitations.")
         # Show the accepted tasks, not the objective. Otherwise the model invents content for unplanned parts.

@@ -28,6 +28,15 @@ Not yet done: a tunnel. A quick tunnel would put the app on a public address, an
 
 # Phase 10 · Optimization and testing · 0.17.0
 
+## Live check of 0.17.0 and two fixes · 2026-12-19
+
+Deployed b8e8d48: deploy.ps1 exit 0, 14 runs backed up, health 0.17.0, status `qwen3:8b` installed. In a browser through the proxy, "What is the capital of Australia?" completed in 208 s with Canberra, one Wikipedia source, no date caveat and no unverified warning. That run showed two faults, now fixed:
+
+* The report title was "Task Execution Summary". The report writer is now told to make the title the answer itself.
+* After an answer finished, its sources stayed behind the sticky ask box. The chat now scrolls when an answer finishes, to a marker below the ask box. A new browser test checks that the sources end up above the ask box.
+
+Backend 326 passed, 7 skipped. Frontend: tsc and lint clean, Playwright 31 passed. Not deployed yet.
+
 ## Dates, unverified findings and the qwen3:8b default · 2026-12-19
 
 Started from the owner's report that "population of India in 2026" returned 2021 data as current, and that asking again repeated it. Decision 036 has the reasoning.

@@ -102,9 +102,11 @@ export default function Dashboard() {
     listTemplates().then(setTemplates, () => {});
   }, []);
 
+  // Follow a new question, and an answer when it finishes, which is when it is longest. The marker sits below
+  // the sticky ask box, so the answer's last lines and sources end up above it rather than behind it.
   useEffect(() => {
     if (turns.length) end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [turns.length]);
+  }, [turns.length, settled.size]);
 
   async function run(event?: FormEvent) {
     event?.preventDefault();
@@ -207,13 +209,13 @@ export default function Dashboard() {
           ))}
         </ol>
         {error && <Failure run={{ ...initialRun, phase: "failed", error }} />}
-        <div ref={end} />
         <div className="sticky bottom-0 -mx-2 bg-gradient-to-t from-ground from-70% to-transparent px-2 pt-6 pb-4">
           {composer}
           <p className="mt-2 text-center text-xs text-soft">
             Each question is a new research run. The agents do not see earlier answers.
           </p>
         </div>
+        <div ref={end} className="-mt-8" />
       </div>
     );
   }

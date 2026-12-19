@@ -194,6 +194,7 @@ async def test_agents_know_today_and_keep_the_years_asked(api):
     assert "without saying how old it is" in script.last["VerificationOutput"]
     assert "never plan a task that checks" in script.last["ExecutionPlan"]
     assert "cannot fetch more" in script.last["VerificationOutput"]
+    assert "Make the title the answer itself" in script.last["CitedReport"]
     # An objective without a year gets the date only.
     async with api(script) as client:
         await client.post(PATH, json={"objective": "Calculate"})
