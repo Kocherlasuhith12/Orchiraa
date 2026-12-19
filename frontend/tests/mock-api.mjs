@@ -90,7 +90,7 @@ async function play(run) {
   const step = async (agent_name, task_id, report = () => {}) => {
     send(run, "step_started", { agent_name, task_id, model_calls: calls });
     await sleep(150);
-    report();
+    await report();
     calls += 1;
     send(run, "step_completed", { agent_name, task_id, duration_ms: 1500, model_calls: calls, token_usage: usage(calls) });
   };
@@ -121,7 +121,11 @@ async function play(run) {
     await sleep(300);
   }
   for (const reader of run.readers) reader.write(": keep-alive\n\n");
-  await step("supervisor", 1);
+  // "Reload" holds the run at this step until the page reconnects, so the test never depends on a 150 ms window.
+  await step("supervisor", 1, async () => {
+    if (!objective.includes("Reload")) return;
+    for (let tries = 0; tries < 500 && run.connections < 2; tries += 1) await sleep(20);
+  });
   await step("research_select", 1);
   if (run.template && run.template.approval !== "none") {
     const approval = { approval_id: randomUUID(), run_id, task_id: 1, status: "pending", created_at: new Date().toISOString(),
