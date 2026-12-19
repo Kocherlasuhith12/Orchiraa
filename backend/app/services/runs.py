@@ -8,6 +8,7 @@ from uuid import UUID
 from app.core.config import Settings
 from app.core.errors import RunInterrupted, RunNotFound, StudioError
 from app.core.limits import ModelSlots
+from app.core.security import TOKEN_PRINCIPAL, Principal
 from app.providers.base import ModelProvider
 from app.schemas.api import ErrorDetail
 from app.schemas.research import StreamEvent
@@ -91,35 +92,40 @@ class RunManager:
             self._interrupt(run_id)
         self.studio.expire_pending()
 
-    def start(self, run_id: UUID, body: SavedRunRequest, provider: ModelProvider) -> RunSummary:
+    def start(self, run_id: UUID, body: SavedRunRequest, provider: ModelProvider,
+              principal: Principal = TOKEN_PRINCIPAL) -> RunSummary:
+        """Start a run owned by the principal. Its document tools search only what the principal may see."""
         template = self.studio.template(body.template_id) if body.template_id else None
         request = WorkflowRunRequest(objective=body.objective,
                                      max_tasks=body.max_tasks or (template.max_tasks if template else None))
         options = RunOptions(guidance=self.studio.guidance(), gate=self.approvals, **({} if template is None else dict(
             tools=template.tools, max_revisions=template.max_revisions, approval=template.approval)))
-        tools = registry(self.settings, self.knowledge).switched_off(self.studio.disabled_tools())
+        tools = registry(self.settings, self.knowledge, principal.scope).switched_off(self.studio.disabled_tools())
         require_tools(tools, options.tools)
         self.slots.take()
         try:
             self.store.create(run_id, request.objective, request.max_tasks,
-                              template.template_id if template else None, template.name if template else None)
+                              template.template_id if template else None, template.name if template else None,
+                              principal.owner)
         except BaseException:
             self.slots.give_back()
             raise
         live = self.live[run_id] = LiveRun()
-        live.task = asyncio.create_task(self._execute(run_id, request, provider, options, tools))
+        live.task = asyncio.create_task(self._execute(run_id, request, provider, options, tools, principal.owner))
         # A callback also settles a run that was cancelled before its task first ran.
         live.task.add_done_callback(lambda task: self._settle(run_id, task))
         return self.get(run_id)
 
-    def get(self, run_id: UUID) -> RunSummary:
-        run = self.store.get(run_id)
+    def get(self, run_id: UUID, scope: str | None = None) -> RunSummary:
+        """The run, if the scope may see it. Someone else's run is reported as not found."""
+        run = self.store.get(run_id, scope)
         if run is None:
             raise RunNotFound()
         return run
 
-    async def cancel(self, run_id: UUID) -> RunSummary:
+    async def cancel(self, run_id: UUID, scope: str | None = None) -> RunSummary:
         """Stop an active run. A finished run is returned unchanged."""
+        self.get(run_id, scope)
         live = self.live.get(run_id)
         if live:
             live.task.cancel()
@@ -154,7 +160,7 @@ class RunManager:
         self.store.close()
 
     async def _execute(self, run_id: UUID, body: WorkflowRunRequest, provider: ModelProvider,
-                       options: RunOptions, tools) -> None:
+                       options: RunOptions, tools, owner: str | None = None) -> None:
         results = []
 
         def publish(event: StreamEvent) -> None:
@@ -166,7 +172,7 @@ class RunManager:
         if results and self.knowledge is not None:
             # The run is already saved as completed. Memory is best effort and still holds the model slot.
             try:
-                await self.knowledge.remember(run_id, body.objective, results[0].final_report)
+                await self.knowledge.remember(run_id, body.objective, results[0].final_report, owner)
             except Exception as exc:
                 logger.warning("memory.index_failed", extra={"fields": {
                     "execution_id": str(run_id), "error_code": getattr(exc, "code", type(exc).__name__)}})

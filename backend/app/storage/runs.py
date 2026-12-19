@@ -151,6 +151,16 @@ CREATE TABLE tool_settings (
 PRAGMA user_version = 6;
 COMMIT;
 """
+# Version 7 (0.18.0) records who started each run and uploaded each document, so accounts that are not
+# administrators see only their own. Rows from before it keep NULL, which only administrators see.
+MIGRATE_6_TO_7 = """
+BEGIN;
+ALTER TABLE runs ADD COLUMN owner TEXT;
+ALTER TABLE documents ADD COLUMN owner TEXT;
+CREATE INDEX runs_by_owner ON runs (owner);
+PRAGMA user_version = 7;
+COMMIT;
+"""
 COLUMNS = "run_id, objective, max_tasks, status, created_at, finished_at, token_usage, template_id, template_name"
 
 
@@ -195,7 +205,10 @@ class RunStore:
             if version == 5:
                 self.db.executescript(MIGRATE_5_TO_6)
                 version = 6
-            if version != 6:
+            if version == 6:
+                self.db.executescript(MIGRATE_6_TO_7)
+                version = 7
+            if version != 7:
                 raise RuntimeError("The run database was created by a different Orchiraa version.")
         except sqlite3.Error:
             self.db.close()
@@ -208,12 +221,12 @@ class RunStore:
         self.db.close()
 
     def create(self, run_id: UUID, objective: str, max_tasks: int | None,
-               template_id: UUID | None = None, template_name: str | None = None) -> None:
+               template_id: UUID | None = None, template_name: str | None = None, owner: str | None = None) -> None:
         with self.db:
             self.db.execute("INSERT INTO runs (run_id, objective, max_tasks, status, created_at, template_id, "
-                            "template_name) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            "template_name, owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                             (str(run_id), objective, max_tasks, "running", datetime.now(timezone.utc).isoformat(),
-                             str(template_id) if template_id else None, template_name))
+                             str(template_id) if template_id else None, template_name, owner))
             self.db.execute("DELETE FROM runs WHERE status != 'running' AND position NOT IN "
                             "(SELECT position FROM runs ORDER BY position DESC LIMIT ?)", (self.max_saved,))
 
@@ -231,13 +244,20 @@ class RunStore:
                 self.db.execute("UPDATE runs SET status = ?, finished_at = ? WHERE run_id = ?",
                                 (status, event.timestamp.isoformat(), str(event.execution_id)))
 
-    def get(self, run_id: UUID) -> RunSummary | None:
-        row = self.db.execute(f"SELECT {COLUMNS} FROM runs WHERE run_id = ?", (str(run_id),)).fetchone()
+    def get(self, run_id: UUID, scope: str | None = None) -> RunSummary | None:
+        """The run, if it exists and the scope may see it. A None scope sees every run."""
+        row = self.db.execute(f"SELECT {COLUMNS} FROM runs WHERE run_id = ? AND (? IS NULL OR owner = ?)",
+                              (str(run_id), scope, scope)).fetchone()
         return self._summary(row) if row else None
 
-    def recent(self, limit: int) -> list[RunSummary]:
-        rows = self.db.execute(f"SELECT {COLUMNS} FROM runs ORDER BY position DESC LIMIT ?", (limit,))
+    def recent(self, limit: int, scope: str | None = None) -> list[RunSummary]:
+        rows = self.db.execute(f"SELECT {COLUMNS} FROM runs WHERE ? IS NULL OR owner = ? ORDER BY position DESC "
+                               "LIMIT ?", (scope, scope, limit))
         return [self._summary(row) for row in rows]
+
+    def owner(self, run_id: UUID) -> str | None:
+        row = self.db.execute("SELECT owner FROM runs WHERE run_id = ?", (str(run_id),)).fetchone()
+        return row[0] if row else None
 
     def running(self) -> list[UUID]:
         return [UUID(row[0]) for row in self.db.execute("SELECT run_id FROM runs WHERE status = 'running'")]

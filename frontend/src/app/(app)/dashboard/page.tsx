@@ -49,7 +49,7 @@ function subscribeChat(listener: () => void) {
 }
 
 export default function Dashboard() {
-  const { backend, me, operate, pending, lock } = useSession();
+  const { backend, me, operate, admin, pending, lock } = useSession();
   // Every tool switched off or not set up: a run would have nothing to search with, so the backend refuses it.
   const noTools = typeof backend === "object" && backend.tools.length > 0
     && !backend.tools.some((tool) => tool.available);
@@ -229,6 +229,10 @@ export default function Dashboard() {
         </div>
 
         {composer}
+        <p className="-mt-2 text-xs text-soft" data-testid="pace">
+          One local model answers one question at a time, so most answers take 3 to 8 minutes.
+          {!admin && " Only you and the admins can see your questions and documents."}
+        </p>
 
         <div className="flex flex-wrap justify-center gap-2">
           {SUGGESTIONS.map(([label, text]) => (

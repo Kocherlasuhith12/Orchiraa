@@ -38,7 +38,7 @@ const NODES: [NodeId, string, IconName][] = [
 ];
 
 export default function WorkflowBuilder() {
-  const { operate, backend } = useSession();
+  const { admin, backend } = useSession();
   const tools = typeof backend === "object" ? backend.tools : [];
   const [templates, setTemplates] = useState<Template[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -208,12 +208,12 @@ export default function WorkflowBuilder() {
           </Panel>
 
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className="primary" disabled={!operate || !body.name.trim()} onClick={() => void save()}>Save template</button>
+            <button type="button" className="primary" disabled={!admin || !body.name.trim()} onClick={() => void save()}>Save template</button>
             {editing && <>
               <Link href={`/playground?template=${editing}`} className="button-link quiet text-ink">Run with this template</Link>
-              <button type="button" className="quiet" disabled={!operate} onClick={() => void remove()}>Delete</button>
+              <button type="button" className="quiet" disabled={!admin} onClick={() => void remove()}>Delete</button>
             </>}
-            {!operate && <p className="text-soft">Operators and admins can save templates.</p>}
+            {!admin && <p className="text-soft">Only an admin can save or delete templates. You can run any saved template from the dashboard.</p>}
             {result && <p role="status">{result}</p>}
           </div>
         </div>

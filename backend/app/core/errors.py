@@ -102,7 +102,18 @@ class RunNotFound(AppError):
 class RunLimit(AppError):
     status_code = 409
     code = "run_limit_reached"
-    message = "Another run is still using the model."
+    message = "The model is answering another question. Try again in a few minutes."
+
+
+class RunQuota(AppError):
+    status_code = 429
+    code = "run_quota_reached"
+    message = "You have used this hour's questions. Try again later."
+
+    def __init__(self, retry_after: int):
+        self.retry_after = retry_after
+        minutes = max(1, -(-retry_after // 60))
+        self.message = f"You have used this hour's questions. Try again in {minutes} minute{'s' * (minutes > 1)}."
 
 
 class RunInterrupted(AppError):

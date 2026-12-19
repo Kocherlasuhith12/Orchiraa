@@ -1,4 +1,4 @@
-# HTTP API · 0.17.0
+# HTTP API · 0.18.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless, except saved runs (0.6.0).
 
@@ -64,7 +64,7 @@ Research `step_completed` events and each `agent_execution_trace` entry carry th
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.17.0","registration":true}
+{"status":"ok","version":"0.18.0","registration":true}
 ```
 
 `registration` (0.12.0) says whether `POST /api/v1/register` accepts new accounts. It is true unless `ORCHIRAA_SELF_REGISTRATION=false` (0.13.0).
@@ -257,6 +257,14 @@ Since 0.14.0 the research workflow, through this route, its stream and `POST /ap
 For example, the evidence projection from a successful calculator call contains `{"source_type":"calculator","source_title":"Calculator","source_url":null,"excerpt":"17*23 = 391"}`. A full record also includes the generated evidence, execution, task and tool call IDs, captured timestamp and SHA-256 hash. A written report or published review limitation containing a model-authored link is not published; since 0.16.0 the run then publishes its findings instead, as described below, with each link replaced by `[link removed]`. Links in intermediate findings are not sources. Consumers should render model content and excerpts as plain text.
 
 Errors use the existing correlated ErrorResponse. Unknown tools, invalid arguments, denied destinations, exceeded budgets and exhausted evidence capacity return 422. Unconfigured web search returns 503 if requested. Invalid upstream results, citations or model outputs return 502. Tool and workflow timeouts return 504. Existing provider-specific errors retain their codes.
+
+### Private work and an hourly allowance for visitors (0.18.0)
+
+* **Owners.** Each saved run and uploaded document records the account that created it; the API token records none. A run's memory belongs to the run's owner. Rows saved before 0.18.0 have no owner.
+* **Who sees what.** Administrators, including the API token, see everything. Every other account sees only its own runs and documents: `GET /api/v1/runs` and `GET /api/v1/documents` list only those, and another account's run or document answers **404** `run_not_found` or `document_not_found` on every route, including events, cancel and delete. `document_search` and `run_memory_search` search only the caller's own documents and runs, and `GET /api/v1/tools` reports them available only when the caller has something to search. Approvals follow their run: other accounts' requests are left out of `GET /api/v1/approvals`, and deciding one answers **404** `approval_not_found`.
+* **Templates.** Creating, changing and deleting templates needs the admin role. Every account can still list templates and run them.
+* **Hourly allowance.** With `ORCHIRAA_VISITOR_RUNS_PER_HOUR` above 0 (default 0, no limit), each account that is not an administrator may start that many pieces of model work in a rolling hour: saved runs, the stream and run routes, `POST /api/v1/agents/run`, the workflow routes and uploads. One more answers **429** `run_quota_reached`, "You have used this hour's questions. Try again in N minutes.", with `Retry-After` in seconds. A request the busy model refuses costs nothing. The count is kept in memory, so a restart resets it.
+* **Busy model.** `run_limit_reached` (409) now says "The model is answering another question. Try again in a few minutes."
 
 ### Dates and unverified findings (0.17.0)
 

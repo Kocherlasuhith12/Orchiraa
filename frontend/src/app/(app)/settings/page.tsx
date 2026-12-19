@@ -8,8 +8,8 @@ import { signOutEverywhere } from "@/lib/api";
 
 const ROLE_TEXT = {
   viewer: "You can read runs, reports, evidence and documents.",
-  operator: "You can also start and cancel runs, manage documents and templates, and decide approvals.",
-  admin: "You can also manage accounts, set agent guidance and read the audit log.",
+  operator: "You can also start and cancel your own runs, upload your own documents and decide approvals for your runs. Only you and admins see them.",
+  admin: "You can also see everyone's runs and documents, manage templates, tools and accounts, set agent guidance and read the audit log.",
 };
 
 export default function Settings() {

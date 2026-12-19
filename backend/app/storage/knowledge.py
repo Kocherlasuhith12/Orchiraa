@@ -7,6 +7,8 @@ from uuid import UUID
 from app.core.errors import KnowledgeError
 from app.schemas.knowledge import DocumentKind, DocumentSummary
 
+# A None scope matches every row; any other value only rows that owner created.
+OWNED = "(? IS NULL OR owner = ?)"
 COLUMNS = "document_id, kind, title, media_type, run_id, characters, chunk_count, embed_model, created_at"
 
 
@@ -37,7 +39,7 @@ class KnowledgeStore:
         self.max_chunks = max_chunks
 
     def add(self, document_id: UUID, kind: DocumentKind, title: str, media_type: str, run_id: UUID | None,
-            model: str, characters: int, chunks: list[tuple[str, list[float]]]) -> None:
+            model: str, characters: int, chunks: list[tuple[str, list[float]]], owner: str | None = None) -> None:
         """Save a document with its chunks. Old run memories make room; uploads are never removed for space."""
         with self.db:
             while not self._fits(len(chunks)):
@@ -48,9 +50,9 @@ class KnowledgeStore:
                 self.db.execute("DELETE FROM documents WHERE document_id = ?", oldest)
             self.db.execute(
                 "INSERT INTO documents (document_id, kind, title, media_type, run_id, embed_model, dimensions, "
-                "characters, chunk_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "characters, chunk_count, created_at, owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (str(document_id), kind, title, media_type, str(run_id) if run_id else None, model,
-                 len(chunks[0][1]), characters, len(chunks), datetime.now(timezone.utc).isoformat()))
+                 len(chunks[0][1]), characters, len(chunks), datetime.now(timezone.utc).isoformat(), owner))
             self.db.executemany("INSERT INTO chunks (document_id, position, text, vector) VALUES (?, ?, ?, ?)",
                                 [(str(document_id), i, text, pack(vector)) for i, (text, vector) in enumerate(chunks)])
 
@@ -62,10 +64,11 @@ class KnowledgeStore:
     def has_run(self, run_id: UUID) -> bool:
         return self.db.execute("SELECT 1 FROM documents WHERE run_id = ?", (str(run_id),)).fetchone() is not None
 
-    def recent(self, limit: int, model: str | None, kind: DocumentKind | None = None) -> list[DocumentSummary]:
-        where, values = ("WHERE kind = ?", (kind,)) if kind else ("", ())
-        rows = self.db.execute(f"SELECT {COLUMNS} FROM documents {where} ORDER BY position DESC LIMIT ?",
-                               (*values, limit))
+    def recent(self, limit: int, model: str | None, kind: DocumentKind | None = None,
+               scope: str | None = None) -> list[DocumentSummary]:
+        """Newest first. A None scope sees every document; otherwise only those the scope owns."""
+        rows = self.db.execute(f"SELECT {COLUMNS} FROM documents WHERE (? IS NULL OR kind = ?) "
+                               f"AND {OWNED} ORDER BY position DESC LIMIT ?", (kind, kind, scope, scope, limit))
         return [self._summary(row, model) for row in rows]
 
     def get(self, document_id: UUID, model: str | None) -> DocumentSummary:
@@ -75,19 +78,21 @@ class KnowledgeStore:
             raise KnowledgeError("document_not_found")
         return self._summary(row, model)
 
-    def delete(self, document_id: UUID) -> None:
+    def delete(self, document_id: UUID, scope: str | None = None) -> None:
         with self.db:
-            if not self.db.execute("DELETE FROM documents WHERE document_id = ?", (str(document_id),)).rowcount:
+            if not self.db.execute(f"DELETE FROM documents WHERE document_id = ? AND {OWNED}",
+                                   (str(document_id), scope, scope)).rowcount:
                 raise KnowledgeError("document_not_found")
 
-    def searchable(self, kind: DocumentKind, model: str) -> bool:
-        return self.db.execute("SELECT 1 FROM documents WHERE kind = ? AND embed_model = ? LIMIT 1",
-                               (kind, model)).fetchone() is not None
+    def searchable(self, kind: DocumentKind, model: str, scope: str | None = None) -> bool:
+        return self.db.execute(f"SELECT 1 FROM documents WHERE kind = ? AND embed_model = ? AND {OWNED} LIMIT 1",
+                               (kind, model, scope, scope)).fetchone() is not None
 
-    def passages(self, kind: DocumentKind, model: str, dimensions: int) -> list[Passage]:
+    def passages(self, kind: DocumentKind, model: str, dimensions: int, scope: str | None = None) -> list[Passage]:
         rows = self.db.execute(
             "SELECT d.title, d.kind, c.position, c.text, c.vector FROM chunks c JOIN documents d USING (document_id) "
-            "WHERE d.kind = ? AND d.embed_model = ? AND d.dimensions = ?", (kind, model, dimensions))
+            f"WHERE d.kind = ? AND d.embed_model = ? AND d.dimensions = ? AND {OWNED}",
+            (kind, model, dimensions, scope, scope))
         return [Passage(*row) for row in rows]
 
     @staticmethod

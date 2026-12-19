@@ -33,7 +33,7 @@ async def get_template(template_id: UUID, runs: Runs) -> Template:
     return runs.studio.template(template_id)
 
 
-@router.post("/api/v1/templates", status_code=201, dependencies=[OPERATOR], responses=ERRORS)
+@router.post("/api/v1/templates", status_code=201, dependencies=[ADMIN], responses=ERRORS)
 async def create_template(body: TemplateBody, request: Request, runs: Runs) -> Template:
     """Save a configuration of the research pipeline: tools, task limit, revisions and approval policy."""
     known_tools(request, body)
@@ -42,7 +42,7 @@ async def create_template(body: TemplateBody, request: Request, runs: Runs) -> T
     return template
 
 
-@router.put("/api/v1/templates/{template_id}", dependencies=[OPERATOR], responses=ERRORS)
+@router.put("/api/v1/templates/{template_id}", dependencies=[ADMIN], responses=ERRORS)
 async def update_template(template_id: UUID, body: TemplateBody, request: Request, runs: Runs) -> Template:
     known_tools(request, body)
     template = runs.studio.save_template(body, template_id)
@@ -50,7 +50,7 @@ async def update_template(template_id: UUID, body: TemplateBody, request: Reques
     return template
 
 
-@router.delete("/api/v1/templates/{template_id}", status_code=204, dependencies=[OPERATOR], responses=ERRORS)
+@router.delete("/api/v1/templates/{template_id}", status_code=204, dependencies=[ADMIN], responses=ERRORS)
 async def delete_template(template_id: UUID, request: Request, runs: Runs) -> Response:
     runs.studio.delete_template(template_id)
     audit(request, "template.deleted", "success", str(template_id))
@@ -83,15 +83,19 @@ async def switch_tool(name: str, body: ToolSwitch, request: Request, runs: Runs)
 
 
 @router.get("/api/v1/approvals", dependencies=[VIEWER], responses=ERRORS)
-async def list_approvals(runs: Runs, status: ApprovalStatus | None = None,
+async def list_approvals(request: Request, runs: Runs, status: ApprovalStatus | None = None,
                          limit: Annotated[int, Query(ge=1, le=200)] = 50) -> ApprovalList:
-    """Requests to run tool calls, newest first."""
-    return ApprovalList(approvals=runs.studio.approvals(status, limit))
+    """Requests to run tool calls, newest first. Accounts that are not administrators see their own runs' only."""
+    return ApprovalList(approvals=runs.studio.approvals(status, limit, request.state.principal.scope))
 
 
 @router.post("/api/v1/approvals/{approval_id}", dependencies=[OPERATOR], responses=ERRORS)
 async def decide(approval_id: UUID, body: Decision, request: Request, runs: Runs) -> Approval:
     """Approve or reject a pending request. The waiting run continues or fails with approval_rejected."""
+    scope = request.state.principal.scope
+    if scope is not None and runs.store.owner(runs.studio.approval(approval_id).run_id) != scope:
+        # Someone else's request answers as missing, so its existence is not revealed.
+        raise StudioError("approval_not_found")
     approval = runs.approvals.decide(approval_id, body.decision == "approve", request.state.principal.actor)
     audit(request, "approval.decided", "success", str(approval_id), decision=approval.status,
           run_id=str(approval.run_id))

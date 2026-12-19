@@ -11,7 +11,7 @@ from app.storage.accounts import AccountStore
 from app.core.config import Settings
 from app.core.logging import configure_logging
 from app.core.telemetry import configure_telemetry, flush_telemetry
-from app.core.limits import ModelSlots, RateLimit, SignInGuard
+from app.core.limits import ModelSlots, RateLimit, SignInGuard, VisitorQuota
 from app.core.security import Credentials
 from app.providers.factory import build_provider, provider_client
 from app.providers.embeddings import build_embedder
@@ -54,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.rate_limit = RateLimit(config.rate_limit_per_minute)
     app.state.sign_in_guard = SignInGuard(config.sign_in_attempts, config.sign_in_window_minutes * 60)
     app.state.model_slots = ModelSlots(config.model_max_active)
+    app.state.visitor_quota = VisitorQuota(config.visitor_runs_per_hour)
     register_handlers(app)
     app.include_router(router)
     app.include_router(accounts_router)

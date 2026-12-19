@@ -104,7 +104,7 @@ def test_version_1_database_is_migrated_and_old_runs_stay_unmeasured(tmp_path):
     db.close()
     store = RunStore(path, 100)
     try:
-        assert store.db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert store.db.execute("PRAGMA user_version").fetchone()[0] == 7
         old = store.get(run_id)
         assert old.objective == "Old" and old.token_usage is None
     finally:
@@ -114,7 +114,7 @@ def test_version_1_database_is_migrated_and_old_runs_stay_unmeasured(tmp_path):
 def test_newer_database_is_refused(tmp_path):
     path = tmp_path / "new.db"
     db = sqlite3.connect(path)
-    db.execute("PRAGMA user_version = 7")
+    db.execute("PRAGMA user_version = 8")
     db.close()
     with pytest.raises(RuntimeError, match="different Orchiraa version"):
         RunStore(path, 100)

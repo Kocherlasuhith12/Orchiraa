@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 
 from app.api.access import OPERATOR, VIEWER, audit
-from app.core.errors import KnowledgeError, ProviderFailure, ProviderTimeout, ProviderUnavailable
+from app.core.errors import KnowledgeError, ProviderFailure, ProviderTimeout, ProviderUnavailable, RunQuota
 from app.providers.base import ModelProvider
 from app.schemas.api import ErrorResponse, Health, RunRequest, RunResponse, SystemStatus
 from app.schemas.workflow import WorkflowRunRequest, WorkflowRunResponse
@@ -44,6 +44,30 @@ async def model_slot(request: Request):
 ModelSlot = Depends(model_slot)
 
 
+def check_quota(request: Request) -> None:
+    """Refuse model work from a non-admin account that has used its hourly allowance."""
+    principal = request.state.principal
+    quota = getattr(request.app.state, "visitor_quota", None)
+    if quota is not None and principal.role != "admin" and (wait := quota.wait(principal.scope)):
+        raise RunQuota(wait)
+
+
+def spend_quota(request: Request) -> None:
+    """Count one start of model work against a non-admin account's hourly allowance."""
+    check_quota(request)
+    quota = getattr(request.app.state, "visitor_quota", None)
+    if quota is not None and request.state.principal.role != "admin":
+        quota.spend(request.state.principal.scope)
+
+
+async def visitor_quota(request: Request) -> None:
+    spend_quota(request)
+
+
+# Listed after ModelSlot, so a request the busy model refuses costs no allowance.
+Quota = Depends(visitor_quota)
+
+
 async def get_runs(request: Request) -> RunManager:
     return request.app.state.runs
 
@@ -67,8 +91,9 @@ Knowledge = Annotated[KnowledgeBase, Depends(get_knowledge)]
 
 
 def tools_of(request: Request):
-    """The research tools, without those an administrator switched off."""
-    tools = registry(request.app.state.settings, knowledge_of(request))
+    """The research tools, without those an administrator switched off. Document tools search what the caller may see."""
+    principal = getattr(request.state, "principal", None)
+    tools = registry(request.app.state.settings, knowledge_of(request), principal.scope if principal else None)
     runs = getattr(request.app.state, "runs", None)
     return tools if runs is None else tools.switched_off(runs.studio.disabled_tools())
 
@@ -85,7 +110,7 @@ async def get_supervised_service(request: Request, provider: Provider) -> Superv
     return SupervisedService(provider, request.app.state.settings)
 
 
-@router.post("/api/v1/workflows/supervised/run", dependencies=[OPERATOR, ModelSlot], responses={
+@router.post("/api/v1/workflows/supervised/run", dependencies=[OPERATOR, ModelSlot, Quota], responses={
     code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422, 500, 502, 503, 504)
 })
 async def run_supervised(body: WorkflowRunRequest, request: Request,
@@ -115,7 +140,7 @@ async def system_status(request: Request, provider: Provider) -> SystemStatus:
     return status
 
 
-@router.post("/api/v1/agents/run", dependencies=[OPERATOR, ModelSlot], responses={
+@router.post("/api/v1/agents/run", dependencies=[OPERATOR, ModelSlot, Quota], responses={
     code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422, 500, 502, 503, 504)
 })
 async def run_agent(body: RunRequest, request: Request,
@@ -123,7 +148,7 @@ async def run_agent(body: RunRequest, request: Request,
     return await service.run(body.objective, request.state.request_id)
 
 
-@router.post("/api/v1/workflows/run", dependencies=[OPERATOR, ModelSlot], responses={
+@router.post("/api/v1/workflows/run", dependencies=[OPERATOR, ModelSlot, Quota], responses={
     code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422, 500, 502, 503, 504)
 })
 async def run_workflow(body: WorkflowRunRequest, request: Request,
@@ -136,7 +161,7 @@ async def available_tools(request: Request) -> ToolCatalog:
     return ToolCatalog(tools=tools_of(request).describe())
 
 
-@router.post("/api/v1/workflows/research/run", dependencies=[OPERATOR, ModelSlot], responses={
+@router.post("/api/v1/workflows/research/run", dependencies=[OPERATOR, ModelSlot, Quota], responses={
     code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422, 500, 502, 503, 504)
 })
 async def run_research(body: WorkflowRunRequest, request: Request, provider: Provider) -> ResearchResponse:
@@ -175,7 +200,9 @@ async def stream_research_run(body: WorkflowRunRequest, request: Request, provid
     slots = request.app.state.model_slots
     tools = tools_of(request)
     require_tools(tools)
+    check_quota(request)
     slots.take()
+    spend_quota(request)
     events = stream_research(provider, settings, tools, request.state.request_id, body)
     return event_stream(events, release=slots.give_back)
 
@@ -185,21 +212,23 @@ async def stream_research_run(body: WorkflowRunRequest, request: Request, provid
 })
 async def start_run(body: SavedRunRequest, request: Request, provider: Provider, runs: Runs) -> RunSummary:
     """Start a saved research run, optionally from a workflow template. It continues when the client disconnects."""
-    run = runs.start(request.state.request_id, body, provider)
+    check_quota(request)
+    run = runs.start(request.state.request_id, body, provider, request.state.principal)
+    spend_quota(request)
     audit(request, "run.started", "success", str(run.run_id),
           **({"template_id": str(run.template_id)} if run.template_id else {}))
     return run
 
 
 @router.get("/api/v1/runs", dependencies=[VIEWER], responses={422: {"model": ErrorResponse}})
-async def list_runs(runs: Runs, limit: Annotated[int, Query(ge=1, le=100)] = 20) -> RunList:
-    """List saved runs, newest first."""
-    return RunList(runs=runs.store.recent(limit))
+async def list_runs(request: Request, runs: Runs, limit: Annotated[int, Query(ge=1, le=100)] = 20) -> RunList:
+    """List saved runs, newest first. Accounts that are not administrators see only their own."""
+    return RunList(runs=runs.store.recent(limit, request.state.principal.scope))
 
 
 @router.get("/api/v1/runs/{run_id}", dependencies=[VIEWER], responses={code: {"model": ErrorResponse} for code in (404, 422)})
-async def get_run(run_id: UUID, runs: Runs) -> RunSummary:
-    return runs.get(run_id)
+async def get_run(run_id: UUID, request: Request, runs: Runs) -> RunSummary:
+    return runs.get(run_id, request.state.principal.scope)
 
 
 @router.get("/api/v1/runs/{run_id}/events", dependencies=[VIEWER], response_class=StreamingResponse, responses={
@@ -207,10 +236,10 @@ async def get_run(run_id: UUID, runs: Runs) -> RunSummary:
           "description": "Server-sent events. Each data line is one StreamEvent."},
     **{code: {"model": ErrorResponse} for code in (404, 422)}
 })
-async def follow_run(run_id: UUID, runs: Runs,
+async def follow_run(run_id: UUID, request: Request, runs: Runs,
                      after: Annotated[int, Query(ge=0, le=1_000_000)] = 0) -> StreamingResponse:
     """Replay saved events after a sequence number, then follow the run. Leaving does not stop it."""
-    runs.get(run_id)
+    runs.get(run_id, request.state.principal.scope)
     return event_stream(runs.follow(run_id, after))
 
 
@@ -219,12 +248,12 @@ async def follow_run(run_id: UUID, runs: Runs,
 })
 async def cancel_run(run_id: UUID, request: Request, runs: Runs) -> RunSummary:
     """Stop an active run. A finished run is returned unchanged."""
-    run = await runs.cancel(run_id)
+    run = await runs.cancel(run_id, request.state.principal.scope)
     audit(request, "run.cancelled", "success", str(run_id))
     return run
 
 
-@router.post("/api/v1/documents", status_code=201, dependencies=[OPERATOR, ModelSlot], openapi_extra={
+@router.post("/api/v1/documents", status_code=201, dependencies=[OPERATOR, ModelSlot, Quota], openapi_extra={
     "requestBody": {"required": True, "content": {t: {"schema": {"type": "string", "format": "binary"}}
                                                   for t in UPLOAD_TYPES}}
 }, responses={code: {"model": ErrorResponse} for code in (400, 408, 409, 413, 415, 422, 502, 503, 504)})
@@ -232,7 +261,7 @@ async def upload_document(request: Request, knowledge: Knowledge,
                           title: Annotated[str, Query(min_length=1, max_length=200, pattern=r"\S")]) -> DocumentSummary:
     """Upload UTF-8 text, Markdown or a text PDF as the raw body. It is chunked and embedded for document_search."""
     media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
-    document = await knowledge.upload(title.strip(), media_type, await request.body())
+    document = await knowledge.upload(title.strip(), media_type, await request.body(), request.state.principal.owner)
     audit(request, "document.uploaded", "success", str(document.document_id), media_type=media_type,
           chunk_count=document.chunk_count)
     return document
@@ -241,16 +270,17 @@ async def upload_document(request: Request, knowledge: Knowledge,
 @router.get("/api/v1/documents", dependencies=[VIEWER], responses={422: {"model": ErrorResponse}})
 async def list_documents(request: Request, limit: Annotated[int, Query(ge=1, le=500)] = 100,
                          kind: DocumentKind | None = None) -> DocumentList:
-    """List uploaded documents and run memories, newest first. Works while documents are off."""
+    """List uploaded documents and run memories, newest first. Works while documents are off.
+    Accounts that are not administrators see only their own."""
     knowledge = knowledge_of(request)
     if knowledge is None:
         return DocumentList(enabled=False, embed_model=None, documents=[])
-    return knowledge.catalog(limit, kind)
+    return knowledge.catalog(limit, kind, request.state.principal.scope)
 
 
 @router.delete("/api/v1/documents/{document_id}", status_code=204, dependencies=[OPERATOR],
                responses={code: {"model": ErrorResponse} for code in (404, 422, 503)})
 async def delete_document(document_id: UUID, request: Request, knowledge: Knowledge) -> Response:
-    knowledge.delete(document_id)
+    knowledge.delete(document_id, request.state.principal.scope)
     audit(request, "document.deleted", "success", str(document_id))
     return Response(status_code=204)

@@ -135,7 +135,7 @@ class KnowledgeBase:
         return vectors
 
     async def _add(self, kind: DocumentKind, title: str, media_type: str, text: str,
-                   run_id: UUID | None = None) -> UUID:
+                   run_id: UUID | None = None, owner: str | None = None) -> UUID:
         started = monotonic()
         pieces = chunk(text)
         # Check before embedding, so a full store does not cost a model call.
@@ -144,40 +144,43 @@ class KnowledgeBase:
         vectors = await self._embed(pieces)
         document_id = uuid4()
         self.store.add(document_id, kind, title, media_type, run_id, self.embedder.model, len(text),
-                       list(zip(pieces, vectors)))
+                       list(zip(pieces, vectors)), owner)
         logger.info("document.added", extra={"fields": {
             "document_id": str(document_id), "kind": kind, "chunk_count": len(pieces),
             "duration_ms": int((monotonic() - started) * 1000)}})
         return document_id
 
-    async def upload(self, title: str, media_type: str, body: bytes) -> DocumentSummary:
+    async def upload(self, title: str, media_type: str, body: bytes, owner: str | None = None) -> DocumentSummary:
         self._require()
         text = await extract(body, media_type)
-        document_id = await self._add("upload", title, media_type, text)
+        document_id = await self._add("upload", title, media_type, text, owner=owner)
         return self.store.get(document_id, self.embedder.model)
 
-    async def remember(self, run_id: UUID, objective: str, report: PublishedResearchReport) -> None:
-        """Index a completed run's report, so later runs can recall it."""
+    async def remember(self, run_id: UUID, objective: str, report: PublishedResearchReport,
+                       owner: str | None = None) -> None:
+        """Index a completed run's report, so later runs of the same owner can recall it."""
         if not self.remembers or self.store.has_run(run_id):
             return
-        await self._add("run", objective[:200], "text/plain", memory_text(report), run_id)
+        await self._add("run", objective[:200], "text/plain", memory_text(report), run_id, owner)
 
-    def catalog(self, limit: int, kind: DocumentKind | None) -> DocumentList:
+    # A scope of None covers every owner's documents, for administrators. Any other scope covers only its own.
+    def catalog(self, limit: int, kind: DocumentKind | None, scope: str | None = None) -> DocumentList:
         model = self.embedder.model if self.embedder else None
-        return DocumentList(enabled=self.enabled, embed_model=model, documents=self.store.recent(limit, model, kind))
+        return DocumentList(enabled=self.enabled, embed_model=model,
+                            documents=self.store.recent(limit, model, kind, scope))
 
-    def delete(self, document_id: UUID) -> None:
-        self.store.delete(document_id)
+    def delete(self, document_id: UUID, scope: str | None = None) -> None:
+        self.store.delete(document_id, scope)
 
-    def available(self, kind: DocumentKind) -> bool:
+    def available(self, kind: DocumentKind, scope: str | None = None) -> bool:
         if kind == "run" and not self.remembers:
             return False
-        return self.enabled and self.store.searchable(kind, self.embedder.model)
+        return self.enabled and self.store.searchable(kind, self.embedder.model, scope)
 
-    async def search(self, kind: DocumentKind, query: str, limit: int) -> list[Source]:
+    async def search(self, kind: DocumentKind, query: str, limit: int, scope: str | None = None) -> list[Source]:
         embedder = self._require()
         vector, = await embedder.embed([query])
-        passages = self.store.passages(kind, embedder.model, len(vector))
+        passages = self.store.passages(kind, embedder.model, len(vector), scope)
         hits = await asyncio.to_thread(best, vector, passages, limit, self.settings.knowledge_min_score)
         if not hits:
             # An honest empty result, so the analyst can say the documents do not cover the task.

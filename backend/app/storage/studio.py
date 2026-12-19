@@ -120,9 +120,11 @@ class StudioStore:
             raise StudioError("approval_not_found")
         return self._approval(row)
 
-    def approvals(self, status: str | None, limit: int) -> list[Approval]:
-        rows = self.db.execute(f"SELECT {APPROVAL_COLUMNS} FROM approvals WHERE ? IS NULL OR status = ? "
-                               "ORDER BY position DESC LIMIT ?", (status, status, limit))
+    def approvals(self, status: str | None, limit: int, scope: str | None = None) -> list[Approval]:
+        """Newest first. A scope keeps only requests from that owner's runs; None keeps everyone's."""
+        rows = self.db.execute(f"SELECT {APPROVAL_COLUMNS} FROM approvals WHERE (? IS NULL OR status = ?) AND "
+                               "(? IS NULL OR run_id IN (SELECT run_id FROM runs WHERE owner = ?)) "
+                               "ORDER BY position DESC LIMIT ?", (status, status, scope, scope, limit))
         return [self._approval(row) for row in rows]
 
     def decide(self, approval_id: UUID, status: str, actor: str | None) -> Approval:

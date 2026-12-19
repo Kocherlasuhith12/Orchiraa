@@ -146,7 +146,7 @@ test("explains a busy backend and a missing run", async ({ page }) => {
   await open(page, "/playground");
   await page.getByLabel("Research objective").fill("busy backend");
   await page.getByRole("button", { name: "Run research" }).click();
-  await expect(alert(page, "The run did not start")).toContainText("Open it under History");
+  await expect(alert(page, "The run did not start")).toContainText("answers one question at a time");
   await page.goto("/monitor?run=00000000-0000-4000-8000-000000000000");
   await expect(alert(page, "Saved run not found")).toContainText("run_not_found");
 });
@@ -414,6 +414,15 @@ test("a new visitor signs up with an email, then signs in with it", async ({ pag
   // An admin made an account before, so this one is an operator.
   await expect(page.getByTestId("account")).toHaveText("newcomer@example.com, operator");
   await expect(page.getByRole("heading", { name: "Welcome back, newcomer" })).toBeVisible();
+  await expect(page.getByTestId("pace")).toContainText("Only you and the admins can see your questions");
+  // A visitor who has used the hour's questions is told when to come back.
+  await page.getByLabel("What would you like to research?").fill("Over my quota");
+  await page.getByLabel("What would you like to research?").press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "run_quota_reached" })).toContainText("Try again in 42 minutes.");
+  // Templates are shared, so a visitor uses them but cannot change them.
+  await page.getByRole("link", { name: "Workflow builder" }).click();
+  await expect(page.getByRole("button", { name: "Save template" })).toBeDisabled();
+  await expect(page.getByText("Only an admin can save or delete templates.")).toBeVisible();
 
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.waitForURL(/\/sign-in/);

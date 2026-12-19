@@ -23,6 +23,19 @@ class Principal:
     def actor(self) -> str:
         return self.username if self.username else "api-token"
 
+    @property
+    def owner(self) -> str | None:
+        """Recorded on the runs and documents this principal creates. The API token owns them as None."""
+        return str(self.user_id) if self.user_id else None
+
+    @property
+    def scope(self) -> str | None:
+        """Whose runs and documents this principal may see: None means everyone's, for administrators."""
+        if self.role == "admin":
+            return None
+        # Every non-admin has an account. Without one, match nothing rather than everything.
+        return self.owner or "nobody"
+
 
 TOKEN_PRINCIPAL = Principal(kind="token", role="admin")
 

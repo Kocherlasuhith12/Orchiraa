@@ -274,6 +274,8 @@ createServer(async (request, response) => {
   if (url.pathname.startsWith("/api/v1/templates")) {
     const id = url.pathname.split("/")[4];
     if (request.method === "GET") return json(200, { templates: [...templates.values()] });
+    // Templates are shared, so only an admin changes them.
+    if (me.role !== "admin") return forbidden();
     if (request.method === "DELETE") {
       templates.delete(id);
       response.writeHead(204);
@@ -333,7 +335,12 @@ createServer(async (request, response) => {
   if (!id) {
     const { objective, max_tasks, template_id } = JSON.parse(raw);
     if (objective.includes("reject")) return refuse(422, "invalid_request", "Supply an objective.");
-    if (objective.includes("busy")) return refuse(409, "run_limit_reached", "Another run is still active.");
+    if (objective.includes("busy")) {
+      return refuse(409, "run_limit_reached", "The model is answering another question. Try again in a few minutes.");
+    }
+    if (objective.includes("quota")) {
+      return refuse(429, "run_quota_reached", "You have used this hour's questions. Try again in 42 minutes.");
+    }
     if (!tools.some((tool) => tool.ready && tool.enabled)) {
       return refuse(409, "no_tools_available", "Every research tool is off or needs setup. Turn one on in the Tool registry.");
     }

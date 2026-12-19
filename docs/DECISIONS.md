@@ -24,6 +24,14 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 037 · Visitors see only their own work, within an hourly allowance
+
+0.18.0. Before the public demo, a review showed that every account shared one workspace: anyone who signed up could read everyone's questions and reports, delete documents and templates, and recall other people's reports through run memory. The owner chose private work per visitor and a plain busy message over a queue.
+
+Runs and documents now record their owner (schema 7), and accounts that are not administrators see only their own. Someone else's run or document answers as not found rather than forbidden, so its existence is not revealed. The document tools take the same scope, because they read stored text into a model's context. Templates and approval policies shape every run, so only administrators change them. Administrators keep the full view the owner needs to run the service.
+
+One CPU-bound model serves everyone, so each visitor gets a few starts of model work an hour (`ORCHIRAA_VISITOR_RUNS_PER_HOUR`). It is counted in memory, like the sign-in guard: the direct model routes save nothing to count from, and a restart that resets it is rare and harmless. A busy model refuses with a clear message instead of queueing; a queue can come later if visitors need it.
+
 ## 036 · Agents know today's date, unaccepted findings are published as unverified, and qwen3:8b is the default
 
 0.17.0. Asked for India's population in 2026, the planner rewrote the year as 2023 and the reviewer accepted 2021 data as current. The agents now receive the current UTC date and the years the objective names, and the reviewer asks for a revision when old data is presented as current.

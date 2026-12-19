@@ -69,6 +69,41 @@ class SignInGuard:
         return recent
 
 
+class VisitorQuota:
+    """Model work each non-admin account may start in a rolling hour. Zero turns it off.
+
+    Saved runs, the direct model routes and uploads all count, because each holds the one local model for a while.
+    """
+
+    WINDOW = 3600
+
+    def __init__(self, per_hour: int, clock=monotonic):
+        self.per_hour = per_hour
+        self.clock = clock
+        self.started: dict[str, deque[float]] = {}
+
+    def wait(self, account: str) -> int:
+        """Seconds until this account may start more work, or 0."""
+        if not self.per_hour:
+            return 0
+        recent = self._recent(account)
+        if len(recent) < self.per_hour:
+            return 0
+        return max(1, ceil(recent[0] + self.WINDOW - self.clock()))
+
+    def spend(self, account: str) -> None:
+        if self.per_hour:
+            if len(self.started) >= MAX_CLIENTS and account not in self.started:
+                self.started = {key: times for key, times in self.started.items() if self._recent(key)}
+            self._recent(account).append(self.clock())
+
+    def _recent(self, account: str) -> deque[float]:
+        recent = self.started.setdefault(account, deque())
+        while recent and recent[0] <= self.clock() - self.WINDOW:
+            recent.popleft()
+        return recent
+
+
 class ModelSlots:
     """Saved runs and model routes share these slots, because they share one local model."""
 

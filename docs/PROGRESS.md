@@ -26,7 +26,18 @@ Both fixes were pushed in `06e6e78`. `deploy.ps1 -AllowDirty` deployed it as `06
 
 Not yet done: a tunnel. A quick tunnel would put the app on a public address, and a named one needs the owner's Cloudflare account and domain.
 
-# Phase 10 · Optimization and testing · 0.17.0
+# Phase 10 · Optimization and testing · 0.18.0
+
+## Private work per visitor and an hourly allowance · 2026-12-19
+
+Before opening a public demo, a review found that every account shared one workspace. The owner chose "private per visitor" and "a clear busy message". Decision 037 has the reasoning.
+
+* Schema 7 records an owner on runs and documents. Accounts that are not administrators list, open, follow, cancel and delete only their own; anyone else's answer as not found. Their runs search only their own documents and memories, and approvals follow the run's owner.
+* Only administrators create, change or delete templates. The builder says so to other accounts.
+* `ORCHIRAA_VISITOR_RUNS_PER_HOUR` (default 0, off) limits each non-admin account's starts of model work per rolling hour, answering 429 `run_quota_reached` with the minutes left. A busy model's refusal costs nothing.
+* The busy message now says "The model is answering another question. Try again in a few minutes." The dashboard says answers take 3 to 8 minutes, and tells visitors that only they and the admins see their questions.
+
+Backend: 334 passed, 7 skipped, including 8 new tests in `test_visitors.py`. Frontend: tsc and lint clean, Playwright 31 passed. Not deployed yet. To turn the allowance on, the owner adds `ORCHIRAA_VISITOR_RUNS_PER_HOUR=3` (or another number) to `.env`.
 
 ## Live check of 0.17.0 and two fixes · 2026-12-19
 

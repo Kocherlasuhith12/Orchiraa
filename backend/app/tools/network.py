@@ -97,21 +97,24 @@ class BraveSearch:
 DOCUMENT_TOOLS = {"document_search": "upload", "run_memory_search": "run"}
 
 
-def knowledge_tools(knowledge, timeout):
-    """Read-only search over uploaded documents and earlier runs. Each is offered only when it has something to search."""
+def knowledge_tools(knowledge, timeout, scope=None):
+    """Read-only search over uploaded documents and earlier runs. Each is offered only when it has something to search.
+
+    A scope limits both to one owner's documents and runs; None searches everyone's, for administrators.
+    """
     tools = []
     for name, kind in DOCUMENT_TOOLS.items():
         async def search(args, kind=kind):
-            return ToolResult(sources=await knowledge.search(kind, args.query, args.limit))
+            return ToolResult(sources=await knowledge.search(kind, args.query, args.limit, scope))
 
         description = ("Search passages of documents the operator uploaded" if kind == "upload"
                        else "Recall reports of earlier completed research runs")
         tools.append(Tool(name, description, Search, search,
-                          available=knowledge is not None and knowledge.available(kind), timeout=timeout))
+                          available=knowledge is not None and knowledge.available(kind, scope), timeout=timeout))
     return tools
 
 
-def registry(settings, knowledge=None):
+def registry(settings, knowledge=None, scope=None):
     timeout = settings.research_tool_timeout_seconds
     provider: SearchProvider = BraveSearch(settings.brave_api_key, timeout)
 
@@ -136,4 +139,4 @@ def registry(settings, knowledge=None):
                               timeout=timeout),
                          Tool("web_search", "Retrieve web search snippets", Search, provider.search, True,
                               available=enabled, timeout=timeout),
-                         *knowledge_tools(knowledge, timeout)])
+                         *knowledge_tools(knowledge, timeout, scope)])

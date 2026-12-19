@@ -271,10 +271,10 @@ def test_production_refuses_public_docs():
 async def test_version_3_database_gains_accounts(tmp_path):
     path = tmp_path / "v3.db"
     store = RunStore(path, 10)
-    store.db.executescript("BEGIN; DROP TABLE tool_settings; DROP TABLE approvals; DROP TABLE templates; DROP TABLE agent_guidance; ALTER TABLE runs DROP COLUMN template_id; ALTER TABLE runs DROP COLUMN template_name; DROP TABLE sessions; DROP TABLE users; DROP TABLE audit; "
+    store.db.executescript("BEGIN; DROP INDEX runs_by_owner; ALTER TABLE runs DROP COLUMN owner; ALTER TABLE documents DROP COLUMN owner; DROP TABLE tool_settings; DROP TABLE approvals; DROP TABLE templates; DROP TABLE agent_guidance; ALTER TABLE runs DROP COLUMN template_id; ALTER TABLE runs DROP COLUMN template_name; DROP TABLE sessions; DROP TABLE users; DROP TABLE audit; "
                            "PRAGMA user_version = 3; COMMIT;")
     store.close()
     store = RunStore(path, 10)
-    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 6
+    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 7
     assert store.db.execute("SELECT COUNT(*) FROM audit").fetchone()[0] == 0
     store.close()

@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     # an administrator; later ones get registration_role. Off: only administrators create accounts.
     self_registration: bool = True
     registration_role: Literal["viewer", "operator"] = "operator"
+    # Runs, direct model calls and uploads each non-admin account may start in a rolling hour. 0 means no limit.
+    # Counted in memory, so a restart resets it. Set it for a public demo, where visitors share one local model.
+    visitor_runs_per_hour: int = Field(default=0, ge=0, le=1000)
     # How long a run waits for an operator to approve its tool calls. The wait holds the run's model slot.
     approval_timeout_seconds: float = Field(default=900, gt=0, le=86400)
 
