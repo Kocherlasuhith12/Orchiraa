@@ -24,6 +24,16 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 034 · Public access through Cloudflare Tunnel and one proxy
+
+Phase 11. The owner chose Cloudflare Tunnel and sign-up as operators. The model stays on this PC's CPU, so the PC remains the server: a cloud host would need a costly machine for the model, and a tunnel needs no open router port.
+
+A Caddy proxy becomes the single address: `/api`, `/health` and the docs go to the backend, other paths to the dashboard. The page calls the API on its own origin, so the cookie, CSP and CORS need no public names, and the server-sent event stream passes through unbuffered. cloudflared connects to the proxy only. A named tunnel gives a fixed address; a quick tunnel gives a random trycloudflare.com one for trials.
+
+Behind a proxy every request would come from one address and share one rate limit and one sign-in lockout. The proxy therefore sends one address per request, taken from `Cf-Connecting-Ip`, which Cloudflare sets and visitors cannot; a visitor's own `X-Forwarded-For` is never used, since Cloudflare passes it through. Uvicorn trusts the forwarded headers, which only this PC can send by reaching port 8000 directly. The proxy checks the host name against `ORCHIRAA_PUBLIC_HOST` and sends `localhost` on to the backend, whose own host check stays for direct use. The forwarded scheme makes the session cookie Secure and adds HSTS over HTTPS.
+
+Operators may start runs once signed up. The model slot already lets one run use the model and refuses others as busy, so strangers can wait in line but not overload the PC. `ORCHIRAA_REGISTRATION_ROLE=viewer` remains one setting away.
+
 ## 033 · Administrators switch research tools off
 
 0.15.0. The owner found the tool registry read-only and asked for real switches. Tools stay registered in code (decision 015); an administrator can only take one away. A switched-off tool is unavailable in the catalog and in every run that starts later, through the direct routes and saved runs alike, so a template naming it gets it as unavailable rather than failing. Runs already going keep the registry they started with. The setting lives in SQLite (schema version 6), with no row meaning on, and each change is audited. Turning a tool on cannot make it available without its configuration, so the dashboard shows "Needs setup" for that case.

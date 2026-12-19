@@ -5,7 +5,10 @@ import type {
 
 // The default uses the page's own host name. The session cookie is SameSite=Strict, so the page and the API
 // must share a host name: a page on localhost cannot use a cookie set by 127.0.0.1.
-const base = () => process.env.NEXT_PUBLIC_API_URL ?? `${window.location.protocol}//${window.location.hostname}:8000`;
+// The deployed app reaches the API on its own address through the proxy. A development server, without the
+// proxy, calls port 8000 of the same host. NEXT_PUBLIC_API_URL, set at build time, overrides both.
+const base = () => process.env.NEXT_PUBLIC_API_URL
+  ?? (process.env.NODE_ENV === "development" ? `${window.location.protocol}//${window.location.hostname}:8000` : "");
 const RETRY_DELAYS = [500, 1000, 2000, 4000];
 
 export class RunError extends Error {

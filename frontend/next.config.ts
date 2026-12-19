@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
 const dev = process.env.NODE_ENV === "development";
-// The page calls the API on port 8000 of its own host name, or NEXT_PUBLIC_API_URL when set at build time.
+// The built app calls the API on its own address ('self'), through the proxy. A development server calls port 8000.
+// NEXT_PUBLIC_API_URL, when set at build time, replaces both.
 const api = process.env.NEXT_PUBLIC_API_URL
-  ?? "http://localhost:8000 http://127.0.0.1:8000 http://[::1]:8000";
+  ?? (dev ? "http://localhost:8000 http://127.0.0.1:8000 http://[::1]:8000" : "");
 
 // Next.js inlines its startup scripts, so scripts need 'unsafe-inline'. Development adds eval and the reload socket.
 const policy = [

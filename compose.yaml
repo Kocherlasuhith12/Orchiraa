@@ -1,5 +1,6 @@
 # Run Orchiraa in containers: docker compose up --build -d
-# Ollama stays on the host. Both ports are published on 127.0.0.1 only.
+# Ollama stays on the host. Ports are published on 127.0.0.1 only. The app is on http://127.0.0.1:3000 through
+# the proxy; the backend's port 8000 stays for local API use. COMPOSE_PROFILES=public adds Cloudflare Tunnel.
 name: orchiraa
 
 services:
@@ -21,6 +22,8 @@ services:
       # Containers are the deployed copy: API docs stay off unless ORCHIRAA_API_DOCS=admin is set in .env.
       ORCHIRAA_ENVIRONMENT: ${ORCHIRAA_ENVIRONMENT:-production}
       ORCHIRAA_API_DOCS: ${ORCHIRAA_API_DOCS:-}
+      # The proxy sends the visitor's address and scheme. Only this PC can reach port 8000 directly.
+      FORWARDED_ALLOW_IPS: "*"
     extra_hosts:
       # Docker Desktop defines this name already. Linux engines need the mapping.
       - host.docker.internal:host-gateway
@@ -46,8 +49,8 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    ports:
-      - 127.0.0.1:3000:3000
+    # Reached through the proxy only.
+    expose: ["3000"]
     read_only: true
     tmpfs:
       - /tmp
@@ -55,6 +58,63 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     init: true
+    restart: unless-stopped
+
+  # One address for the dashboard and the API, so the browser never needs a second port.
+  proxy:
+    image: caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    depends_on:
+      dashboard:
+        condition: service_healthy
+    environment:
+      # The public host name. Unset, any trycloudflare.com quick-tunnel name is accepted.
+      ORCHIRAA_PUBLIC_HOST: ${ORCHIRAA_PUBLIC_HOST:-*.trycloudflare.com}
+    ports:
+      - 127.0.0.1:3000:8080
+    volumes:
+      - ./infrastructure/Caddyfile:/etc/caddy/Caddyfile:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /data
+      - /config
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  # Public access with a fixed address: a named tunnel from the Cloudflare dashboard. COMPOSE_PROFILES=public
+  # and CLOUDFLARE_TUNNEL_TOKEN in .env. Point the tunnel's public hostname at http://proxy:8080.
+  tunnel:
+    image: cloudflare/cloudflared:2025.11.1@sha256:89ee50efb1e9cb2ae30281a8a404fed95eb8f02f0a972617526f8c5b417acae2
+    profiles: [public]
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      proxy:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  # A trial without an account: a random https://<name>.trycloudflare.com address, new on every start.
+  # COMPOSE_PROFILES=quick-tunnel. The address is in: docker compose logs quick-tunnel
+  quick-tunnel:
+    image: cloudflare/cloudflared:2025.11.1@sha256:89ee50efb1e9cb2ae30281a8a404fed95eb8f02f0a972617526f8c5b417acae2
+    profiles: [quick-tunnel]
+    command: ["tunnel", "--no-autoupdate", "--url", "http://proxy:8080"]
+    depends_on:
+      proxy:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     restart: unless-stopped
 
   # Optional trace viewer: COMPOSE_PROFILES=telemetry. UI on http://127.0.0.1:16686. Traces live in memory only.

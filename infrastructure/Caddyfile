@@ -1,0 +1,35 @@
+# One address for the whole app: the API and its docs go to the backend, every other path to the dashboard.
+# Plain HTTP inside the compose network. Cloudflare Tunnel adds HTTPS for public visitors (decision 034).
+{
+	admin off
+	auto_https off
+	servers {
+		# cloudflared and the Docker gateway connect from private addresses. Their forwarded headers carry the
+		# visitor's address and scheme, so limits apply per visitor and session cookies are marked Secure.
+		# Cloudflare sets Cf-Connecting-Ip itself. A visitor's own X-Forwarded-For is never trusted.
+		trusted_proxies static private_ranges
+		client_ip_headers Cf-Connecting-Ip
+	}
+}
+
+:8080 {
+	# Only this PC and the public host name reach the app. Other names, as in DNS rebinding, are refused.
+	@unknown not host localhost 127.0.0.1 {$ORCHIRAA_PUBLIC_HOST}
+	respond @unknown "This host name is not allowed." 400
+
+	@api path /api/* /health /docs /docs/* /redoc /openapi.json
+	handle @api {
+		reverse_proxy backend:8000 {
+			# The proxy has checked the host. The backend's own check stays for direct use on port 8000.
+			header_up Host localhost
+			# Exactly one address: the visitor's, as decided above. The backend keys its limits on it.
+			header_up X-Forwarded-For {client_ip}
+			# Research progress is a server-sent event stream: pass each event on at once.
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy dashboard:3000
+	}
+}

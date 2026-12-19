@@ -91,7 +91,7 @@ function Get-RunCounts {
 function Wait-Healthy([int] $TimeoutSeconds = 120) {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
-        $states = foreach ($service in 'backend', 'dashboard') {
+        $states = foreach ($service in 'backend', 'dashboard', 'proxy') {
             $id = Get-ContainerId $service
             if ($id) { (& docker inspect -f '{{.State.Health.Status}}' $id).Trim() } else { 'missing' }
         }
@@ -134,6 +134,11 @@ function Test-Release([string] $Tag) {
         $page = Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 'http://127.0.0.1:3000/'
         if ($page.StatusCode -ne 200) { $failures += "dashboard returned $($page.StatusCode)" }
     } catch { $failures += 'dashboard request failed' }
+    # The page reaches the API on its own address, through the proxy.
+    try {
+        $proxied = Invoke-RestMethod -TimeoutSec 10 'http://127.0.0.1:3000/health'
+        if ($proxied.status -ne 'ok') { $failures += 'health through the proxy is not ok' }
+    } catch { $failures += 'health request through the proxy failed' }
     return $failures
 }
 

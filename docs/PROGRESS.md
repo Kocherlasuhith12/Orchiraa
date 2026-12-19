@@ -1,3 +1,20 @@
+# Phase 11 · Public deployment · 0.15.0
+
+## A proxy and Cloudflare Tunnel · 2026-12-20
+
+Scope chosen by the owner: Cloudflare Tunnel, with sign-up as operators (decision 034).
+
+- `compose.yaml` adds `proxy` (Caddy 2.10, pinned by digest) on 127.0.0.1:3000 in front of the dashboard and the API, and two cloudflared services (2025.11.1, pinned): `tunnel` for a named tunnel under the `public` profile and `quick-tunnel` for a trial address under `quick-tunnel`. The dashboard is no longer published itself. The backend trusts forwarded headers, which the proxy sets from `Cf-Connecting-Ip` only.
+- The built dashboard calls the API on its own address. `npm run dev` still calls port 8000, and `NEXT_PUBLIC_API_URL` still overrides both, as the browser tests do.
+- `deploy.ps1` waits for the proxy to be healthy and checks `/health` through it.
+
+| Check | Result |
+| --- | --- |
+| Config | `docker compose config` and `caddy validate` passed |
+| Frontend | typecheck and lint clean |
+
+Not yet done: a deploy with the proxy, a check that the event stream and per-visitor limits work through it, and a tunnel. Those follow with the owner's approval.
+
 # Phase 10 · Optimization and testing · 0.15.0
 
 ## The dashboard answers like a chat, and the sidebar closes · 2026-12-19

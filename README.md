@@ -122,9 +122,31 @@ docker compose logs -f backend
 docker compose down      # stops both, keeps saved runs
 ```
 
-Open http://localhost:3000 and sign in with the token. Both ports listen on 127.0.0.1 only. [compose.yaml](compose.yaml) passes `.env` to the backend and overrides three values: the Ollama URL becomes `http://host.docker.internal:11434`, the database moves to `/data/orchiraa.db` in the volume `orchiraa_orchiraa-data`, and CORS allows the dashboard on ports 3000. Saved runs survive `down` and rebuilds. `docker compose down -v` deletes them. Plain compose commands tag images `dev`. The deploy scripts below tag them with the commit.
+Open http://localhost:3000 and sign in with the token. Port 3000 is a small Caddy proxy ([infrastructure/Caddyfile](infrastructure/Caddyfile)): `/api`, `/health` and the API docs go to the backend, everything else to the dashboard, so the page needs one address. Port 8000 still reaches the backend directly for scripts. Both listen on 127.0.0.1 only. [compose.yaml](compose.yaml) passes `.env` to the backend and overrides three values: the Ollama URL becomes `http://host.docker.internal:11434`, the database moves to `/data/orchiraa.db` in the volume `orchiraa_orchiraa-data`, and CORS allows the dashboard on ports 3000. Saved runs survive `down` and rebuilds. `docker compose down -v` deletes them. Plain compose commands tag images `dev`. The deploy scripts below tag them with the commit.
 
-Both images run as non-root users on a read-only file system, without Linux capabilities, and with health checks. The base images are Debian slim, pinned by digest. The backend image installs from the lock file and fails its build if `pip check` fails. The dashboard image is a standalone Next.js build. It calls port 8000 on the page's host name. To point it elsewhere, rebuild with the `NEXT_PUBLIC_API_URL` build argument.
+Both images run as non-root users on a read-only file system, without Linux capabilities, and with health checks. The base images are Debian slim, pinned by digest. The backend image installs from the lock file and fails its build if `pip check` fails. The dashboard image is a standalone Next.js build. It calls the API on its own address, through the proxy; `npm run dev` calls port 8000 instead. To point it elsewhere, rebuild with the `NEXT_PUBLIC_API_URL` build argument.
+
+## Put it on the internet
+
+Cloudflare Tunnel connects this PC to Cloudflare, which serves the app over HTTPS. No router port is opened, and the PC must stay on with Ollama and Docker running. Decide who may sign up first: by default anyone who creates an account can start runs (`ORCHIRAA_REGISTRATION_ROLE=viewer` makes newcomers readers, `ORCHIRAA_SELF_REGISTRATION=false` turns sign-up off). Create your own account before sharing the address, since the first account becomes the admin. One run uses the model at a time; others are told the model is busy.
+
+**Trial, no account needed.** Add `quick-tunnel` to `COMPOSE_PROFILES` in `.env` (for example `COMPOSE_PROFILES=telemetry,quick-tunnel`), deploy, then read the address:
+
+```powershell
+docker compose logs quick-tunnel | Select-String trycloudflare.com
+```
+
+The address is random and changes whenever the tunnel restarts.
+
+**Fixed address.** In the Cloudflare dashboard, under Zero Trust, Networks, Tunnels, create a tunnel of type cloudflared and copy its token. Add a public hostname for a domain on your Cloudflare account, for example `orchiraa.example.com`, with service `http://proxy:8080`. Then set in `.env` and deploy:
+
+```text
+COMPOSE_PROFILES=public
+CLOUDFLARE_TUNNEL_TOKEN=<the token>
+ORCHIRAA_PUBLIC_HOST=orchiraa.example.com
+```
+
+The proxy answers only `localhost`, `127.0.0.1` and `ORCHIRAA_PUBLIC_HOST` (any `*.trycloudflare.com` name when unset), and refuses other host names. It takes each visitor's address from Cloudflare's `Cf-Connecting-Ip` header and never from a visitor's own `X-Forwarded-For`, so rate limits and sign-in lockouts apply per visitor. Over HTTPS the session cookie is marked Secure and API responses carry HSTS. Take the app off the internet by removing the profile and deploying again.
 
 ## Switch the model provider
 
@@ -187,7 +209,7 @@ Deployment targets this PC. Run the scripts from the root in Windows PowerShell:
 .\infrastructure\restore.ps1 -Backup <file> -To <tag>  # and start an older version
 ```
 
-`deploy.ps1` refuses uncommitted changes unless you pass `-AllowDirty`, and refuses while runs are active unless you pass `-Force`. It builds both images tagged with the short commit hash, stops the running version, and backs up the saved-runs database to `data\backups`. It then starts the new version and checks it: both containers healthy, the expected image tags running, `/health` ok, 401 without a token, the saved-runs list readable with the token, and the dashboard answering. If a check fails, the previous version starts again by itself. Exit code 0 means deployed, 1 means failed and rolled back, 2 means failed without a rollback or stopped by an error.
+`deploy.ps1` refuses uncommitted changes unless you pass `-AllowDirty`, and refuses while runs are active unless you pass `-Force`. It builds both images tagged with the short commit hash, stops the running version, and backs up the saved-runs database to `data\backups`. It then starts the new version and checks it: both containers healthy, the expected image tags running, `/health` ok, 401 without a token, the saved-runs list readable with the token, the dashboard answering, and `/health` answering through the proxy. If a check fails, the previous version starts again by itself. Exit code 0 means deployed, 1 means failed and rolled back, 2 means failed without a rollback or stopped by an error.
 
 `rollback.ps1` only switches the code. Runs saved since the deploy stay. If an older version cannot read the database, for example after a schema change, the rollback fails its checks and prints the command to run: `restore.ps1 -Backup <the deploy's backup> -To <older tag>`. `-To` starts that older version after the restore; without it, the restore starts the deployed version, which would upgrade the database again. 0.9.0 upgrades the database to schema version 2, so a rollback from 0.9.0 to 0.8.0 needs this restore. A restore first saves the current database as another backup, and it replaces the database only after the copy passes an integrity check. Runs saved after the restored backup are lost, which is why a rollback never restores on its own.
 
