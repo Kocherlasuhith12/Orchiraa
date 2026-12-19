@@ -13,13 +13,15 @@
 }
 
 :8080 {
-	# Only this PC and the public host name reach the app. Other names, as in DNS rebinding, are refused.
 	@unknown not host localhost 127.0.0.1 {$ORCHIRAA_PUBLIC_HOST}
-	respond @unknown "This host name is not allowed." 400
-
 	@api path /api/* /health /docs /docs/* /redoc /openapi.json
-	handle @api {
-		reverse_proxy backend:8000 {
+
+	# route keeps this order. Caddy would otherwise sort the directives and check the host last.
+	route {
+		# Only this PC and the public host name reach the app. Other names, as in DNS rebinding, are refused.
+		respond @unknown "This host name is not allowed." 400
+
+		reverse_proxy @api backend:8000 {
 			# The proxy has checked the host. The backend's own check stays for direct use on port 8000.
 			header_up Host localhost
 			# Exactly one address: the visitor's, as decided above. The backend keys its limits on it.
@@ -27,9 +29,7 @@
 			# Research progress is a server-sent event stream: pass each event on at once.
 			flush_interval -1
 		}
-	}
 
-	handle {
 		reverse_proxy dashboard:3000
 	}
 }
