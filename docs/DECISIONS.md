@@ -24,6 +24,14 @@ Preserve all verified 0.3.0 endpoints and tests. Exercise the first live researc
 
 Phase 5 needs progress during runs that take minutes. A separate POST route streams server-sent events from the running request. The existing run routes are unchanged. Events are built from application state and carry only data the final response would expose. One connection owns one run, so closing it cancels the run and frees the local model. This keeps decision 013: no job store, lookup or replay. A detached run that survives a disconnect needs durable storage from Phase 6.
 
+## 035 · A run that cannot write its report publishes its checked findings
+
+0.16.0. A live run on the CPU-only model ("what is the population of india") finished both tasks with accepted reviews, then failed after 6 minutes: the report call passed the 120-second limit every model call shares. All the checked work was thrown away and the owner saw only an error.
+
+The report is the longest answer a run asks for, so it gets its own limit, `ORCHIRAA_RESEARCH_REPORT_TIMEOUT_SECONDS` (300), passed to the provider for that call only. If the report still fails, nothing is left to check: every task was already accepted. So the run completes and publishes the findings as the report, in the analyst's words, with a limitation saying so. This applies to every report failure except cancellation. The rules for published text still hold: links become `[link removed]`, and citations come only from the accepted findings. A failure earlier in the run still fails it, but `run_failed` now carries the accepted findings, so the dashboard shows what was done.
+
+A run with no tool to call cannot produce evidence, and before this it failed only after the planner's call, with an unclear error. It is now refused before it starts, with `no_tools_available` (409) and a pointer to the Tool registry.
+
 ## 034 · Public access through Cloudflare Tunnel and one proxy
 
 Phase 11. The owner chose Cloudflare Tunnel and sign-up as operators. The model stays on this PC's CPU, so the PC remains the server: a cloud host would need a costly machine for the model, and a tunnel needs no open router port.

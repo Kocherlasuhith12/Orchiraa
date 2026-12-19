@@ -75,7 +75,8 @@ async def test_research_runs_end_to_end_with_schema_constrained_output(compatibl
         assert response_format["type"] == "json_schema" and response_format["json_schema"]["strict"] is True
         ollama_style = {"format": response_format["json_schema"]["schema"], "options": {"temperature": 0},
                         "messages": payload["messages"]}
-        answer = json.loads(script(SimpleNamespace(content=json.dumps(ollama_style))).content)
+        answer = json.loads(script(SimpleNamespace(content=json.dumps(ollama_style),
+                                                   extensions=request.extensions)).content)
         return completion(answer["message"]["content"], usage={"prompt_tokens": 20, "completion_tokens": 5})
 
     async with compatible(reply) as client:

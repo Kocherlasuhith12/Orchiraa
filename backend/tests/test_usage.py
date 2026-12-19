@@ -77,12 +77,13 @@ async def test_saved_run_keeps_totals_after_restart(clean_environment):
 
 
 async def test_failed_run_reports_tokens_spent_before_failure(clean_environment):
-    async with server(Script(fault="citation", usage=(10, 3))) as client:
+    async with server(Script(fault="unknown", usage=(10, 3))) as client:
         run_id = await start(client, max_tasks=1)
         final = (await events(client, run_id))[-1]
         run = (await client.get(f"{PATH}/{run_id}")).json()
-    assert final["type"] == "run_failed" and final["error"]["code"] == "invalid_evidence_reference"
-    # The report call succeeded and was counted before its citations were rejected.
+    assert final["type"] == "run_failed" and final["error"]["code"] == "unknown_tool"
+    # The plan and tool choice were counted before the tool was rejected. No task was accepted.
+    assert "partial" not in final
     assert final["token_usage"]["reported_calls"] > 0
     assert run["status"] == "failed" and run["token_usage"] == final["token_usage"]
 

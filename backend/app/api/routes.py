@@ -14,7 +14,7 @@ from app.schemas.workflow import WorkflowRunRequest, WorkflowRunResponse
 from app.schemas.supervised import SupervisedResponse
 from app.services.supervised import SupervisedService
 from app.schemas.research import ResearchResponse, StreamEvent, ToolCatalog
-from app.services.research import ResearchWorkflow, stream_research
+from app.services.research import ResearchWorkflow, require_tools, stream_research
 from app.tools.network import registry
 from app.schemas.runs import RunList, RunSummary
 from app.schemas.studio import SavedRunRequest
@@ -173,8 +173,10 @@ async def stream_research_run(body: WorkflowRunRequest, request: Request, provid
     """Run research and report progress as it happens. Failures after the start arrive as run_failed events."""
     settings = request.app.state.settings
     slots = request.app.state.model_slots
+    tools = tools_of(request)
+    require_tools(tools)
     slots.take()
-    events = stream_research(provider, settings, tools_of(request), request.state.request_id, body)
+    events = stream_research(provider, settings, tools, request.state.request_id, body)
     return event_stream(events, release=slots.give_back)
 
 

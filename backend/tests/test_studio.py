@@ -124,6 +124,28 @@ async def test_a_switched_off_tool_is_kept_from_later_runs(clean_environment):
         assert refused.status_code == 403
 
 
+async def test_a_run_with_no_tool_to_call_is_refused_before_it_starts(clean_environment):
+    model = Recorder()
+    async with server(model) as client:
+        template = (await client.post("/api/v1/templates", json=TEMPLATE)).json()
+        for name in ("calculator", "datetime"):
+            assert (await client.put(f"/api/v1/tools/{name}", json={"enabled": False})).status_code == 200
+        # The template offers only switched-off tools. Other tools stay on, so a plain run starts.
+        refused = await client.post(PATH, json={"objective": "Calculate", "template_id": template["template_id"]})
+        assert refused.status_code == 409 and refused.json()["error"]["code"] == "no_tools_available"
+        assert "Tool registry" in refused.json()["error"]["message"]
+        names = [t["name"] for t in (await client.get("/api/v1/tools")).json()["tools"]]
+        for name in names:
+            await client.put(f"/api/v1/tools/{name}", json={"enabled": False})
+        for path in (PATH, "/api/v1/workflows/research/stream", "/api/v1/workflows/research/run"):
+            response = await client.post(path, json={"objective": "Calculate"})
+            assert response.status_code == 409 and response.json()["error"]["code"] == "no_tools_available", path
+        assert model.prompts == [] and (await client.get(PATH)).json()["runs"] == []
+        # The model slot was not taken, so a run starts as soon as a tool is back.
+        await client.put("/api/v1/tools/calculator", json={"enabled": True})
+        assert (await client.post(PATH, json={"objective": "What is 2 + 3?"})).status_code == 202
+
+
 async def test_approval_pauses_the_run_until_an_operator_decides(clean_environment):
     async with server(Script()) as client:
         template = (await client.post("/api/v1/templates", json=TEMPLATE | {"approval": "always"})).json()

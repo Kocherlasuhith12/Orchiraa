@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { ApprovalCard } from "@/components/approvals";
 import { Flow } from "@/components/flow";
 import { Icon } from "@/components/icons";
-import { Failure, Plan, Steps } from "@/components/results";
+import { Failure, FoundBeforeStop, Plan, Steps } from "@/components/results";
 import { RunPicker } from "@/components/runs";
 import { errorDetail, PageHeader, Panel, useSession } from "@/components/shell";
 import { cancelRun } from "@/lib/api";
@@ -80,6 +80,7 @@ export function Monitor() {
         {notice && <p role="alert">{notice}</p>}
         {waiting && <ApprovalCard approval={waiting} objective={summary?.objective} />}
         <Failure run={run} />
+        <FoundBeforeStop run={run} />
         <Panel title="Workflow map"><Flow steps={run.steps} finished={run.phase === "completed"} /></Panel>
         {run.steps.length > 0 && (
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">

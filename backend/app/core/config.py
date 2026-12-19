@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     research_max_evidence_records: int = Field(default=12, ge=1, le=24)
     research_max_context_chars: int = Field(default=24000, ge=4096, le=64000)
     research_max_revisions: int = Field(default=1, ge=0, le=2)
+    # The final report is the longest answer a run writes, so its model call gets its own limit. The run's
+    # deadline still applies. If the call fails, the run publishes its checked findings as the report instead.
+    research_report_timeout_seconds: float = Field(default=300, gt=0, le=1800)
     # A research objective that is only arithmetic, such as "what is 2 + 3", goes straight to the calculator
     # with no model calls. Off: every objective runs the full workflow.
     research_quick_answers: bool = True

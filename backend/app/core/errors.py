@@ -170,6 +170,7 @@ class StudioError(AppError):
         "approval_not_pending": (409, "This approval request was already decided."),
         "approval_rejected": (409, "An operator rejected the run's tool calls."),
         "approval_expired": (408, "No operator decided on the run's tool calls in time."),
+        "no_tools_available": (409, "Every research tool is off or needs setup. Turn one on in the Tool registry."),
         "registration_disabled": (403, "Self sign-up is off. Ask an administrator for an account."),
     }
 

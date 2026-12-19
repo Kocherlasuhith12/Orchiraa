@@ -234,3 +234,16 @@ async def test_database_refuses_a_second_backend_and_unknown_versions(tmp_path):
     broken.write_text("not a database" * 100)
     with pytest.raises(RuntimeError, match="cannot be read"):
         RunStore(broken, 10)
+
+
+async def test_a_failed_run_keeps_the_tasks_it_finished(clean_environment):
+    async with server(Script(fault="second_task")) as client:
+        run_id = await start(client, max_tasks=2)
+        final = (await events(client, run_id))[-1]
+    assert final["type"] == "run_failed" and final["error"]["code"] == "unknown_tool"
+    partial = final["partial"]
+    assert [t["task_id"] for t in partial["plan"]["tasks"]] == [1, 2]
+    finding, = partial["findings"]
+    assert finding["task_id"] == 1 and finding["summary"] == "The product is 391"
+    assert {e["evidence_id"] for e in partial["evidence"]} == set(finding["evidence_ids"])
+    assert all(e["task_id"] == 1 for e in partial["evidence"])

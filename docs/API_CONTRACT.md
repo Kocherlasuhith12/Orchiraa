@@ -1,4 +1,4 @@
-# HTTP API · 0.15.0
+# HTTP API · 0.16.0
 
 Default base URL is `http://127.0.0.1:8000`. Interactive docs are at `/docs`; machine-readable OpenAPI is at `/openapi.json`. The application generates a UUID and returns it as `X-Request-ID` on endpoint responses. Requests are stateless, except saved runs (0.6.0).
 
@@ -64,7 +64,7 @@ Research `step_completed` events and each `agent_execution_trace` entry carry th
 No body. Returns **200** while the application can answer HTTP requests. This endpoint performs no model I/O.
 
 ```json
-{"status":"ok","version":"0.15.0","registration":true}
+{"status":"ok","version":"0.16.0","registration":true}
 ```
 
 `registration` (0.12.0) says whether `POST /api/v1/register` accepts new accounts. It is true unless `ORCHIRAA_SELF_REGISTRATION=false` (0.13.0).
@@ -254,9 +254,16 @@ Since 0.14.0 the research workflow, through this route, its stream and `POST /ap
 * **Arithmetic objectives.** When the whole objective is arithmetic, such as `add 2 + 3`, `What's 6 x 7?` or `10 divided by 4`, the run makes one calculator call and no model calls. The response keeps its shape: a one-task plan titled "Calculate", the calculator's evidence, a research and an analysis finding that repeat its excerpt, and a report with `basis` `["deterministic_tool_results"]` and a limitation saying no agent reviewed it. `verification_results` is empty, `model_calls` is 0, and `agent_execution_trace` and the stream carry one `executor` step. The objective may start with what is, calculate, compute, evaluate, work out, solve, how much is or add, use plus, minus, times, x, multiplied by, divided by, × or ÷, and end in `?`, `.`, `!` or `=`. Any other word, an expression the calculator refuses, a template without the calculator, or `ORCHIRAA_RESEARCH_QUICK_ANSWERS=false` gets the full workflow. A template's approval rule still applies to the calculator call.
 * **One pending task.** When only one task is left, the supervisor takes it without a model call. Its step still appears in the trace and the stream. A one-task run makes one call fewer than before.
 
-For example, the evidence projection from a successful calculator call contains `{"source_type":"calculator","source_title":"Calculator","source_url":null,"excerpt":"17*23 = 391"}`. A full record also includes the generated evidence, execution, task and tool call IDs, captured timestamp and SHA-256 hash. A report or published review limitation containing a model-authored link is rejected with research_output_invalid. Links in intermediate findings are not checked and are not sources. Consumers should render model content and excerpts as plain text.
+For example, the evidence projection from a successful calculator call contains `{"source_type":"calculator","source_title":"Calculator","source_url":null,"excerpt":"17*23 = 391"}`. A full record also includes the generated evidence, execution, task and tool call IDs, captured timestamp and SHA-256 hash. A written report or published review limitation containing a model-authored link is not published; since 0.16.0 the run then publishes its findings instead, as described below, with each link replaced by `[link removed]`. Links in intermediate findings are not sources. Consumers should render model content and excerpts as plain text.
 
 Errors use the existing correlated ErrorResponse. Unknown tools, invalid arguments, denied destinations, exceeded budgets and exhausted evidence capacity return 422. Unconfigured web search returns 503 if requested. Invalid upstream results, citations or model outputs return 502. Tool and workflow timeouts return 504. Existing provider-specific errors retain their codes.
+
+### Report fallback, partial results and no tools (0.16.0)
+
+* **The report's own time limit.** The final report is the longest answer a run asks for, so its model call may take up to `ORCHIRAA_RESEARCH_REPORT_TIMEOUT_SECONDS` (default 300, at most 1800) instead of `ORCHIRAA_TIMEOUT_SECONDS`. It never runs into the last 5 seconds of the run's deadline.
+* **Findings as the report.** Every task is accepted before the report step starts. If the report call then fails for any reason except cancellation (a timeout, the model budget, invalid output, wrong citations or a link), the run still completes. `final_report` then holds the accepted findings: the objective as the title, one section per task with the task title as the heading, the analyst's summary and citations, its key points as key findings, and a first limitation that starts "The model did not finish writing this report". The log records `research.report_fallback` with the error code.
+* **Partial results.** `run_failed` carries `partial` when at least one task was accepted before the failure: `{"plan": …, "findings": [CitedFinding, …], "evidence": [Evidence, …]}`, with only the accepted findings and the evidence they cite. It is omitted otherwise. The synchronous research route returns its error without it.
+* **No tool to call.** A research run needs at least one available tool. When every tool is switched off, needs setup, or is left out by the run's template, `POST /api/v1/runs`, the stream route and the research route refuse it with **409** `no_tools_available` before taking the model slot, so no run is saved.
 
 ### Live progress (0.5.0)
 
@@ -271,7 +278,7 @@ Errors use the existing correlated ErrorResponse. Unknown tools, invalid argumen
 | review | task_id, review |
 | step_completed | agent_name, model_calls, duration_ms, token_usage (0.9.0), and task_id when known |
 | run_completed | result: the complete research response |
-| run_failed | error: code, message and request_id; token_usage (0.9.0) when the workflow had started |
+| run_failed | error: code, message and request_id; token_usage (0.9.0) when the workflow had started; partial (0.16.0) when a task was accepted before the failure |
 | approval_requested (0.12.0) | task_id, approval: the pending request. Saved runs from a template with an approval rule only |
 | approval_decided (0.12.0) | task_id, approval: the same request with its status approved, rejected or expired |
 

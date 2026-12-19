@@ -6,7 +6,7 @@ from pydantic import BaseModel, StringConstraints, ValidationError
 
 from app.core.config import Settings
 from app.core.errors import ModelMissing, ProviderFailure, ProviderTimeout, ProviderUnavailable
-from app.providers.base import Generation, reported_usage
+from app.providers.base import Generation, reported_usage, timeout_for
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -41,9 +41,10 @@ class OllamaProvider:
         self.settings = settings
 
     async def _request(self, method: str, path: str, payload: dict | None = None) -> httpx.Response:
+        limit = timeout_for(self.settings.timeout_seconds)
         try:
-            async with asyncio.timeout(self.settings.timeout_seconds):
-                response = await self.client.request(method, path, json=payload)
+            async with asyncio.timeout(limit):
+                response = await self.client.request(method, path, json=payload, timeout=limit)
         except (TimeoutError, httpx.TimeoutException) as exc:
             raise ProviderTimeout() from exc
         except httpx.ConnectError as exc:

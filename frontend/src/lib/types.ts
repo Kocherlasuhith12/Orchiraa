@@ -44,6 +44,12 @@ export type RunResult = {
 
 export type ApiError = { code: string; message: string; request_id?: string };
 
+export type Finding = {
+  task_id: number; summary: string; key_points: string[]; evidence_ids: string[]; limitations: string[];
+};
+// What a failed run had finished and a reviewer accepted before it stopped.
+export type PartialResult = { plan: { tasks: Task[] }; findings: Finding[]; evidence: Evidence[] };
+
 export type SavedRun = {
   run_id: string;
   objective: string;
@@ -114,6 +120,6 @@ export type StreamEvent = Base &
     | { type: "review"; task_id: number; review: Review }
     | { type: "approval_requested" | "approval_decided"; task_id: number; approval: Approval }
     | { type: "run_completed"; result: RunResult }
-    | { type: "run_failed"; error: ApiError; token_usage?: TokenUsage }
+    | { type: "run_failed"; error: ApiError; token_usage?: TokenUsage; partial?: PartialResult }
     | { type: "run_cancelled" }
   );

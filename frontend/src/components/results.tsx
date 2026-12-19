@@ -119,3 +119,38 @@ export function Failure({ run }: { run: Run }) {
     </div>
   );
 }
+
+/** The tasks a failed run had finished and a reviewer accepted, so the work done is not lost. */
+export function FoundBeforeStop({ run }: { run: Run }) {
+  const partial = run.partial;
+  if (!partial?.findings.length) return null;
+  const titles = new Map(partial.plan.tasks.map((task) => [task.task_id, task.title]));
+  const sources = new Map(partial.evidence.map((item) => [item.evidence_id, item]));
+  const done = partial.findings.length;
+  const planned = partial.plan.tasks.length;
+  return (
+    <section className="card space-y-3 p-5" aria-label="Found before it stopped" data-testid="partial">
+      <div>
+        <h2 className="text-lg font-semibold">Found before it stopped</h2>
+        <p className="text-sm text-soft">
+          {done} of {planned} {planned === 1 ? "task was" : "tasks were"} finished and checked by the reviewer.
+          No final report was written.
+        </p>
+      </div>
+      {partial.findings.map((finding) => (
+        <div key={finding.task_id}>
+          <h3 className="font-semibold">{titles.get(finding.task_id) ?? `Task ${finding.task_id}`}</h3>
+          <p className="leading-relaxed">{finding.summary}</p>
+          {finding.key_points.length > 0 && (
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              {finding.key_points.map((point, index) => <li key={index}>{point}</li>)}
+            </ul>
+          )}
+          <p className="mt-1 text-sm text-soft">
+            Sources: {finding.evidence_ids.map((id) => sources.get(id)?.source_title ?? id).join(", ")}
+          </p>
+        </div>
+      ))}
+    </section>
+  );
+}

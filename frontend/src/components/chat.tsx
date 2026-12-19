@@ -7,7 +7,7 @@ import { agentLabel, runStatus, seconds, tokens, toolLabel, type Run } from "@/l
 import { useRun } from "@/lib/use-run";
 import { ApprovalCard } from "./approvals";
 import { Icon, Logo } from "./icons";
-import { Failure, isWebLink, Plan, Steps } from "./results";
+import { Failure, isWebLink, FoundBeforeStop, Plan, Steps } from "./results";
 import { errorDetail, useSession } from "./shell";
 
 /** The report as plain text, for the clipboard. */
@@ -118,6 +118,7 @@ export function Answer({ runId, onSettled }: { runId: string; onSettled?: (runId
         <Working run={run} open={running} />
         {waiting && <ApprovalCard approval={waiting} objective={summary?.objective} />}
         <Failure run={run} />
+        <FoundBeforeStop run={run} />
         {run.phase === "cancelled" && <p className="text-soft">Stopped before the answer was written.</p>}
         {notice && <p role="alert">{notice}</p>}
 

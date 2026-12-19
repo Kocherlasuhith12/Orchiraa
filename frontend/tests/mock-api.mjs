@@ -146,6 +146,18 @@ async function play(run) {
   }
   await step("analyst", 1);
   await step("verification", 1, () => send(run, "review", { task_id: 1, review: review("accepted", []) }));
+  if (objective.includes("stuck")) {
+    // The second task fails after the first was accepted, so the failure carries what was found.
+    send(run, "step_started", { agent_name: "research_select", task_id: 2, model_calls: calls });
+    return send(run, "run_failed", { error: { code: "provider_timeout", message: "The model provider exceeded the time limit.", request_id: run_id },
+      token_usage: usage(calls), partial: {
+        plan: { objective, tasks: [
+          { task_id: 1, title: "Add the numbers", instruction: "Add", completion_criteria: "The sum is reported" },
+          { task_id: 2, title: "Check the sum", instruction: "Check", completion_criteria: "The check is reported" }] },
+        findings: [{ task_id: 1, summary: "148 plus 257 is 405.", key_points: ["The sum is 405"],
+          evidence_ids: [evidence.evidence_id], limitations: [], criteria_met: true }],
+        evidence: [evidence] } });
+  }
   await step("report");
   await step("finalizer");
   send(run, "run_completed", { result: { ...result, token_usage: usage(calls) } });
@@ -319,6 +331,9 @@ createServer(async (request, response) => {
     const { objective, max_tasks, template_id } = JSON.parse(raw);
     if (objective.includes("reject")) return refuse(422, "invalid_request", "Supply an objective.");
     if (objective.includes("busy")) return refuse(409, "run_limit_reached", "Another run is still active.");
+    if (!tools.some((tool) => tool.ready && tool.enabled)) {
+      return refuse(409, "no_tools_available", "Every research tool is off or needs setup. Turn one on in the Tool registry.");
+    }
     const run = createRun(objective, max_tasks, templates.get(template_id));
     void play(run);
     return json(202, run.summary);

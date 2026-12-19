@@ -15,7 +15,7 @@ from app.schemas.runs import RunStatus, RunSummary
 from app.schemas.studio import Approval, RequestedCall, SavedRunRequest
 from app.schemas.workflow import WorkflowRunRequest
 from app.services.knowledge import KnowledgeBase
-from app.services.research import TERMINAL, RunOptions, report_research, sse
+from app.services.research import TERMINAL, RunOptions, report_research, require_tools, sse
 from app.storage.runs import RunStore
 from app.storage.studio import StudioStore
 from app.tools.network import registry
@@ -97,6 +97,8 @@ class RunManager:
                                      max_tasks=body.max_tasks or (template.max_tasks if template else None))
         options = RunOptions(guidance=self.studio.guidance(), gate=self.approvals, **({} if template is None else dict(
             tools=template.tools, max_revisions=template.max_revisions, approval=template.approval)))
+        tools = registry(self.settings, self.knowledge).switched_off(self.studio.disabled_tools())
+        require_tools(tools, options.tools)
         self.slots.take()
         try:
             self.store.create(run_id, request.objective, request.max_tasks,
@@ -105,7 +107,7 @@ class RunManager:
             self.slots.give_back()
             raise
         live = self.live[run_id] = LiveRun()
-        live.task = asyncio.create_task(self._execute(run_id, request, provider, options))
+        live.task = asyncio.create_task(self._execute(run_id, request, provider, options, tools))
         # A callback also settles a run that was cancelled before its task first ran.
         live.task.add_done_callback(lambda task: self._settle(run_id, task))
         return self.get(run_id)
@@ -152,7 +154,7 @@ class RunManager:
         self.store.close()
 
     async def _execute(self, run_id: UUID, body: WorkflowRunRequest, provider: ModelProvider,
-                       options: RunOptions) -> None:
+                       options: RunOptions, tools) -> None:
         results = []
 
         def publish(event: StreamEvent) -> None:
@@ -160,7 +162,6 @@ class RunManager:
             if event.type == "run_completed":
                 results.append(event.result)
 
-        tools = registry(self.settings, self.knowledge).switched_off(self.studio.disabled_tools())
         await report_research(provider, self.settings, tools, run_id, body, publish, options)
         if results and self.knowledge is not None:
             # The run is already saved as completed. Memory is best effort and still holds the model slot.

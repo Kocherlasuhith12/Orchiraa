@@ -100,6 +100,14 @@ class AgentEvent(StrictRecord):
     token_usage: TokenUsage
 
 
+class PartialResult(StrictRecord):
+    """The tasks a failed run had finished and a reviewer accepted, with the evidence they cite."""
+
+    plan: ExecutionPlan
+    findings: list[CitedFinding]
+    evidence: list[Evidence]
+
+
 class StreamEvent(StrictRecord):
     """One progress event. The fields after timestamp depend on the event type."""
 
@@ -119,6 +127,8 @@ class StreamEvent(StrictRecord):
     approval: Approval | None = None
     result: "ResearchResponse | None" = None
     error: ErrorDetail | None = None
+    # run_failed only, when at least one task was accepted before the failure.
+    partial: PartialResult | None = None
 
 
 class ResearchResponse(StrictRecord):

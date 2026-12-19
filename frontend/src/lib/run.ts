@@ -1,4 +1,6 @@
-import type { ApiError, Approval, Evidence, Review, RunResult, StreamEvent, Task, TokenUsage } from "./types";
+import type {
+  ApiError, Approval, Evidence, PartialResult, Review, RunResult, StreamEvent, Task, TokenUsage,
+} from "./types";
 
 const AGENTS: Record<string, string> = {
   planner: "Plan",
@@ -29,6 +31,7 @@ export type Run = {
   tokens?: TokenUsage;
   result?: RunResult;
   error?: ApiError;
+  partial?: PartialResult;
   // The latest approval request of the run, while it waits and after the decision.
   approval?: Approval;
 };
@@ -82,7 +85,7 @@ export function reducer(previous: Run, action: Action): Run {
     case "run_completed":
       return { ...run, phase: "completed", result: event.result, tokens: event.result.token_usage ?? run.tokens };
     case "run_failed":
-      return stop({ ...run, tokens: event.token_usage ?? run.tokens }, "failed", event.error);
+      return stop({ ...run, tokens: event.token_usage ?? run.tokens, partial: event.partial }, "failed", event.error);
     case "run_cancelled":
       return stop(run, "cancelled");
     default:
@@ -111,6 +114,7 @@ const ADVICE: Record<string, string> = {
   workflow_budget_exceeded: "Ask for fewer tasks.",
   research_timeout: "The run passed its total time limit. Ask for fewer tasks.",
   tool_unavailable: "The model chose a tool that is not configured.",
+  no_tools_available: "Turn on at least one tool under Tool registry, then run it again.",
 };
 
 export const advice = (code: string) => ADVICE[code] ?? "Run it again. If it keeps failing, check the backend log.";

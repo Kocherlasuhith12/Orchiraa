@@ -17,7 +17,8 @@ from app.agents.structured import compact
 from app.agents.supervised import structured_prompt
 from app.core.errors import AppError, BudgetExceeded, ContextLimit, InvalidState, RevisionExhausted, StudioError
 from app.schemas.studio import Approval, ApprovalPolicy, RequestedCall
-from app.schemas.research import (AgentEvent, CitedFinding, CitedReport, PublishedResearchReport,
+from app.providers.base import call_timeout
+from app.schemas.research import (AgentEvent, CitedFinding, CitedReport, PartialResult, PublishedResearchReport,
                                   ResearchResponse, ResearchSummary, Route, Section, StreamEvent, ToolCall,
                                   ToolSelection)
 from app.schemas.api import ErrorDetail
@@ -67,6 +68,25 @@ async def quick_expression(objective: str) -> str | None:
     except (SyntaxError, ValueError, ToolError):
         return None
     return text
+
+
+REPORT_MARGIN = 5
+FALLBACK_NOTE = ("The model did not finish writing this report in time, so it shows each checked finding as the "
+                 "analyst wrote it.")
+LINK = re.compile(r"\S*(?:[a-z][a-z0-9+.-]*://|www\.)\S*", re.I)
+
+
+def plain(text: str) -> str:
+    """Published report text carries no links, the same rule the written report follows."""
+    return LINK.sub("[link removed]", text)
+
+
+def require_tools(registry, names: list[str] | None = None) -> None:
+    """Refuse a run with no tool to call: each is switched off, needs setup or is left out by the template."""
+    if names is not None:
+        registry = registry.only(names)
+    if not any(entry.available for entry in registry.entries.values()):
+        raise StudioError("no_tools_available")
 
 
 class ApprovalGate(Protocol):
@@ -254,8 +274,58 @@ class ResearchWorkflow:
     async def reporting(self):
         if set(self.accepted) != {t.task_id for t in self.plan.tasks}:
             raise InvalidState()
-        ids = list(dict.fromkeys(i for f in self.findings.values() for i in f.evidence_ids))
         caveats = list(dict.fromkeys(s for r in self.accepted.values() for s in r.limitations))
+        # Keep a few seconds of the run's deadline, so the findings can still be published if the writer runs out.
+        limit = min(self.cfg.research_report_timeout_seconds, self.deadline - monotonic() - REPORT_MARGIN)
+        code = "research_timeout"
+        if limit > 0:
+            try:
+                with call_timeout(limit):
+                    await self.written_report(caveats)
+                return
+            except AppError as exc:
+                code = exc.code
+        event("research.report_fallback", self.id, status="running", error_code=code)
+        self.report = self.findings_report(caveats)
+
+    def findings_report(self, caveats):
+        """Publish the checked findings as the report, when the model could not write one."""
+        found = [self.findings[t.task_id] for t in self.plan.tasks]
+        titles = {t.task_id: t.title for t in self.plan.tasks}
+        ids = list(dict.fromkeys(i for f in found for i in f.evidence_ids))
+        sources = self.executor.resolve(ids)
+        limitations = list(dict.fromkeys(plain(p) for f in found for p in f.limitations))
+        return PublishedResearchReport(
+            title=plain(" ".join(self.request.objective.split()))[:160],
+            executive_summary=plain(" ".join(f.summary for f in found))[:1600],
+            sections=[Section(heading=titles[f.task_id], content=plain(f.summary), evidence_ids=f.evidence_ids)
+                      for f in found][:8],
+            key_findings=list(dict.fromkeys(plain(p) for f in found for p in f.key_points))[:8],
+            conclusion=plain(" ".join(f.key_points[0] for f in found))[:1600],
+            limitations=[FALLBACK_NOTE, *limitations][:8], sources=sources, basis=self.basis(sources),
+            review_limitations=[plain(c) for c in caveats])
+
+    @staticmethod
+    def basis(sources):
+        basis = ["model_generated_analysis"]
+        if any(r.source_url for r in sources):
+            basis.append("retrieved_evidence_assisted_analysis")
+        if any(r.source_type in DOCUMENT_TOOLS for r in sources):
+            basis.append("stored_document_assisted_analysis")
+        if any(r.source_url is None and r.source_type not in DOCUMENT_TOOLS for r in sources):
+            basis.append("deterministic_tool_results")
+        return basis
+
+    def partial(self) -> PartialResult | None:
+        """What a failed run had found and checked before it stopped. None when no task was accepted."""
+        if not self.plan or not self.accepted:
+            return None
+        found = [self.findings[i] for i in self.accepted]
+        ids = list(dict.fromkeys(i for f in found for i in f.evidence_ids))
+        return PartialResult(plan=self.plan, findings=found, evidence=self.executor.resolve(ids))
+
+    async def written_report(self, caveats):
+        ids = list(dict.fromkeys(i for f in self.findings.values() for i in f.evidence_ids))
         instruction = self.instruct("report", "Write concise sections covering every task. Cite supplied IDs in the "
                                     "evidence_ids fields. Use plain text without links. Preserve uncertainties and "
                                     "review limitations.")
@@ -279,14 +349,7 @@ class ResearchWorkflow:
         sources = self.executor.resolve(cited)
         if not set(cited) <= set(ids) or {r.task_id for r in sources} != set(self.accepted):
             raise ToolError("invalid_evidence_reference", 502)
-        basis = ["model_generated_analysis"]
-        if any(r.source_url for r in sources):
-            basis.append("retrieved_evidence_assisted_analysis")
-        if any(r.source_type in DOCUMENT_TOOLS for r in sources):
-            basis.append("stored_document_assisted_analysis")
-        if any(r.source_url is None and r.source_type not in DOCUMENT_TOOLS for r in sources):
-            basis.append("deterministic_tool_results")
-        self.report = PublishedResearchReport(**report.model_dump(), sources=sources, basis=basis,
+        self.report = PublishedResearchReport(**report.model_dump(), sources=sources, basis=self.basis(sources),
                                               review_limitations=caveats)
 
     async def quick(self, expression: str):
@@ -391,6 +454,7 @@ class ResearchWorkflow:
         try:
             if self.maximum > self.cfg.research_max_tasks:
                 raise BudgetExceeded()
+            require_tools(self.executor.registry)
             with tracing_context(enabled=False):
                 async with asyncio.timeout_at(asyncio.get_running_loop().time() + self.deadline - monotonic()) as scope:
                     self.scope = scope
@@ -452,7 +516,7 @@ async def report_research(provider, settings, registry, execution_id, request,
             # Tokens spent before the failure still count.
             usage = workflow.meter.total() if workflow else None
             emit("run_failed", error=ErrorDetail(code=known.code, message=known.message, request_id=execution_id),
-                 token_usage=usage)
+                 token_usage=usage, partial=workflow.partial() if workflow else None)
         else:
             usage = result.token_usage
             emit("run_completed", result=result)

@@ -1,5 +1,23 @@
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Protocol
+
+# A longer limit for model calls made inside one block, such as a run's final report. None: the configured limit.
+CALL_TIMEOUT: ContextVar[float | None] = ContextVar("call_timeout", default=None)
+
+
+@contextmanager
+def call_timeout(seconds: float):
+    token = CALL_TIMEOUT.set(seconds)
+    try:
+        yield
+    finally:
+        CALL_TIMEOUT.reset(token)
+
+
+def timeout_for(configured: float) -> float:
+    return CALL_TIMEOUT.get() or configured
 
 
 @dataclass(frozen=True)

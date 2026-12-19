@@ -104,20 +104,22 @@ class Script:
         if kind == "ExecutionPlan":
             answer = dict(objective=data["objective"], tasks=[dict(task_id=1, title="Compute",
                           instruction="Multiply", completion_criteria="State product")])
-            if self.fault == "route":
+            if self.fault in ("route", "second_task"):
                 # With one task the supervisor takes it without asking, so a bad choice needs two.
-                answer["tasks"].append(answer["tasks"][0] | {"task_id": 2})
+                answer["tasks"].append(answer["tasks"][0] | {"task_id": 2, "title": "Check"})
         elif kind == "Route":
-            answer = dict(task_id=3 if self.fault == "route" else 1)
+            answer = dict(task_id=3 if self.fault == "route" else data["pending"][0]["task_id"])
         elif kind == "ToolSelection":
-            name = "unknown" if self.fault == "unknown" else "calculator"
+            task = data["task"]["task_id"]
+            unknown = self.fault == "unknown" or (self.fault == "second_task" and task == 2)
+            name = "unknown" if unknown else "calculator"
             args = {"url": "https://example.org"} if self.fault == "args" else {"expression": "17*23"}
-            answer = dict(task_id=1, calls=[dict(tool_name=name, arguments=args),
-                                             dict(tool_name="datetime", arguments={"timezone": "UTC"})])
+            answer = dict(task_id=task, calls=[dict(tool_name=name, arguments=args),
+                                                dict(tool_name="datetime", arguments={"timezone": "UTC"})])
         elif kind in ("ResearchSummary", "CitedFinding"):
             ids = list(data["evidence"])
             assert any("391" in row["excerpt"] for row in data["evidence"].values())
-            answer = dict(task_id=1, summary="The product is 391", evidence_ids=ids)
+            answer = dict(task_id=data["task"]["task_id"], summary="The product is 391", evidence_ids=ids)
             if kind == "CitedFinding":
                 unmet = self.fault == "unmet" and self.kinds.count(kind) == 1
                 answer.update(key_points=["391"], criteria_met=not unmet, limitations=[])
@@ -132,12 +134,15 @@ class Script:
             verdicts = [b["properties"]["verdict"]["const"] for b in schema["anyOf"]]
             assert verdicts == (["revision_required"] if unmet else ["accepted", "revision_required"])
             revise = (self.revision or unmet) and first
-            answer = dict(task_id=1, verdict="revision_required" if revise else "accepted",
+            answer = dict(task_id=data["task"]["task_id"], verdict="revision_required" if revise else "accepted",
                           criteria_results=[dict(assessment="Checked", met=not revise)],
                           issues=["Explain"] if revise else [], revision_instruction="Explain" if revise else None,
                           limitations=["See https://invented.example" if self.fault == "review_url" else "Model review"])
         else:
             assert kind == "CitedReport"
+            self.report_timeout = request.extensions["timeout"]["read"]
+            if self.fault == "report_timeout":
+                raise httpx.ReadTimeout("slow", request=request)
             ids = ["foreign"] if self.fault == "citation" else data["findings"][0]["evidence_ids"]
             answer = dict(title="Report", executive_summary="391", sections=[dict(heading="Product",
                           content="ftp://invented.example" if self.fault == "report_url" else "391", evidence_ids=ids)], key_findings=["391"], conclusion="391", limitations=["Local"])
@@ -146,13 +151,31 @@ class Script:
 
 
 @pytest.mark.parametrize("fault,code", [("route","workflow_transition_invalid"), ("unknown","unknown_tool"),
-                                       ("args","invalid_tool_arguments"), ("citation","invalid_evidence_reference"),
-                                       ("report_url","research_output_invalid"), ("review_url","research_output_invalid")])
+                                       ("args","invalid_tool_arguments")])
 async def test_research_rejects_invalid_transitions(api, fault, code):
     async with api(Script(fault)) as client:
         r = await client.post(PATH, json={"objective": "Calculate"})
     assert r.json()["error"]["code"] == code
     assert r.headers["X-Request-ID"] == r.json()["error"]["request_id"]
+
+
+@pytest.mark.parametrize("fault", ["citation", "report_url", "review_url", "report_timeout"])
+async def test_a_report_the_model_cannot_write_publishes_the_checked_findings(api, fault):
+    script = Script(fault)
+    async with api(script) as client:
+        r = await client.post(PATH, json={"objective": "Calculate  the\nproduct"})
+    assert r.status_code == 200, r.text
+    report = r.json()["final_report"]
+    assert report["title"] == "Calculate the product"
+    assert report["limitations"][0].startswith("The model did not finish writing this report")
+    assert report["executive_summary"] == "The product is 391" and report["key_findings"] == ["391"]
+    assert [s["heading"] for s in report["sections"]] == ["Compute"]
+    assert report["sections"][0]["evidence_ids"] == [s["evidence_id"] for s in report["sources"]]
+    assert "://" not in json.dumps(report)
+    if fault == "review_url":
+        assert report["review_limitations"] == ["See [link removed]"]
+    # The report has its own limit, longer than the 120 seconds of every other model call.
+    assert script.report_timeout > 120
 
 
 async def test_research_revises_a_finding_that_reports_unmet_criteria(api):

@@ -278,6 +278,40 @@ test("the dashboard answers in place, like a chat", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: /Welcome back/ })).toBeVisible();
 });
 
+test("a failed answer keeps what was found before it stopped", async ({ page }) => {
+  await open(page, "/dashboard");
+  await page.getByLabel("What would you like to research?").fill("Add and check, stuck");
+  await page.getByLabel("What would you like to research?").press("Enter");
+  const answer = page.getByRole("list", { name: "Conversation" }).getByRole("article", { name: "Answer" });
+  await expect(answer).toHaveAttribute("data-phase", "failed");
+  await expect(answer.getByRole("alert")).toContainText("The model took too long to answer");
+  const found = answer.getByRole("region", { name: "Found before it stopped" });
+  await expect(found).toContainText("1 of 2 tasks were finished and checked by the reviewer.");
+  await expect(found.getByRole("heading", { name: "Add the numbers" })).toBeVisible();
+  await expect(found).toContainText("148 plus 257 is 405.");
+  await expect(found).toContainText("Sources: Example article");
+  await page.getByRole("button", { name: "New chat" }).click();
+});
+
+test("with every tool off, the dashboard warns and the run is refused", async ({ page }) => {
+  await open(page, "/tools");
+  // Web search needs setup, so switching the calculator off leaves no tool to call.
+  await page.getByRole("listitem").filter({ hasText: "calculator" }).getByRole("switch").click();
+  await expect(page.getByTestId("tools-on")).toHaveText("1 of 2 on");
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("backend")).toHaveText("Ready. mock:4b, 0 of 2 tools available");
+  await expect(page.getByTestId("no-tools")).toContainText("Every research tool is off");
+  await page.getByLabel("What would you like to research?").fill("Add two numbers");
+  await page.getByLabel("What would you like to research?").press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "no_tools_available" }))
+    .toContainText("Turn on at least one tool under Tool registry");
+  await page.getByTestId("no-tools").getByRole("link", { name: "Turn one on in the Tool registry" }).click();
+  await page.getByRole("listitem").filter({ hasText: "calculator" }).getByRole("switch").click();
+  await expect(page.getByTestId("tools-on")).toHaveText("2 of 2 on");
+  await open(page, "/dashboard");
+  await expect(page.getByTestId("no-tools")).toBeHidden();
+});
+
 test("the sidebar closes and opens, and stays as left", async ({ page }) => {
   await open(page, "/dashboard");
   const sidebar = page.locator("#sidebar");

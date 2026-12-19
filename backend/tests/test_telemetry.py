@@ -84,7 +84,7 @@ async def test_provider_failure_marks_spans_with_a_code_only(api, spans):
 
 
 async def test_background_run_has_its_own_trace_linked_to_the_request(clean_environment, spans):
-    async with server(Script(fault="citation", usage=(10, 3))) as client:
+    async with server(Script(fault="unknown", usage=(10, 3))) as client:
         run_id = await start(client, objective=f"Calculate {MARKER}", max_tasks=1)
         await events(client, run_id)
     finished = spans.get_finished_spans()
@@ -95,7 +95,7 @@ async def test_background_run_has_its_own_trace_linked_to_the_request(clean_envi
     # The link points into the starting request's trace (at FastAPI's endpoint span inside it).
     assert [link.context.trace_id for link in run.links] == [request.context.trace_id]
     assert run.attributes["orchiraa.execution_id"] == run_id
-    assert run.status.status_code == StatusCode.ERROR and run.attributes["error.type"] == "invalid_evidence_reference"
+    assert run.status.status_code == StatusCode.ERROR and run.attributes["error.type"] == "unknown_tool"
     assert run.attributes["gen_ai.usage.input_tokens"] > 0
 
 

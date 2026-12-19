@@ -26,7 +26,37 @@ Both fixes were pushed in `06e6e78`. `deploy.ps1 -AllowDirty` deployed it as `06
 
 Not yet done: a tunnel. A quick tunnel would put the app on a public address, and a named one needs the owner's Cloudflare account and domain.
 
-# Phase 10 · Optimization and testing · 0.15.0
+# Phase 10 · Optimization and testing · 0.16.0
+
+## Live checks of 0.15.0 · 2026-12-19
+
+Done on the deployed containers, through the proxy at http://localhost:3000 where a page was involved.
+
+| Check | Result |
+| --- | --- |
+| CI | The latest push, `fe789a1`, passed every job. `31328c8` failed only in Backend (windows-latest), at Test. Its log needs a GitHub sign-in and was not read. The backend suite then passed three times in a row on this Windows PC, 322 passed and 7 skipped each time, so the flaky test is not identified yet |
+| Template with approval | A template "Live approval check" (calculator only, approval always) ran "Use the calculator to multiply 17 by 23." The approval request for `17 * 23` came after 24 s. It was approved, and the run completed in 105 s with 6 model calls and 1,873 tokens |
+| Tool switch | Date and time went from 6 of 6 on to 5 of 6, stayed off after a reload, and was switched back on |
+| Upload | The dashboard's Documents button added `live-check.md` (201), indexed in 1 chunk with nomic-embed-text and searchable. The test document was deleted afterwards. Documents are on in the deployment now |
+| Chat | "Use the calculator to add 148 and 257." answered in place on the dashboard after 9 steps, citing the calculator. After 8 s the answer already showed the Plan step as working, so progress reaches the page through the proxy while the run goes on |
+
+Found: on 2026-12-18 a run asking for the population of India finished both tasks with accepted reviews, then failed with `provider_timeout` at the report step after 6 min 17 s. The report call passed the 120-second limit of every model call, and the checked work was lost. Also found: a long answer's last line can sit behind the sticky ask box. Not fixed yet.
+
+## The report gets its own time limit, and checked work is kept · 2026-12-19
+
+Decision 035. The owner asked for all three fixes.
+
+- The report's model call may take `ORCHIRAA_RESEARCH_REPORT_TIMEOUT_SECONDS` (300 by default) and never the last 5 seconds of the run. Providers take a per-call limit for this; every other call keeps `ORCHIRAA_TIMEOUT_SECONDS`.
+- If the report still fails, the run completes with the accepted findings as its report: the objective as title, one section per task, the analyst's summaries and key points, and a first limitation that says the model did not finish the report. Links become `[link removed]`.
+- `run_failed` carries `partial` with the accepted findings and their evidence. The chat and the live monitor show it as "Found before it stopped".
+- With no tool available, the run routes refuse with 409 `no_tools_available` before taking the model slot. The dashboard warns under the ask box and links to the Tool registry.
+
+| Check | Result |
+| --- | --- |
+| Backend | 325 passed, 7 skipped. New: a report that times out, cites wrongly or contains a link publishes the findings, and its call got the longer limit; a failed second task keeps the first task's finding; a run with no tool is refused on all three routes and saves nothing |
+| Frontend | typecheck and lint clean; Playwright 29 passed. New: a failed answer shows what was found; with every tool off the dashboard warns and the run is refused |
+
+Not deployed yet.
 
 ## The dashboard answers like a chat, and the sidebar closes · 2026-12-19
 

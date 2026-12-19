@@ -49,7 +49,10 @@ function subscribeChat(listener: () => void) {
 }
 
 export default function Dashboard() {
-  const { me, operate, pending, lock } = useSession();
+  const { backend, me, operate, pending, lock } = useSession();
+  // Every tool switched off or not set up: a run would have nothing to search with, so the backend refuses it.
+  const noTools = typeof backend === "object" && backend.tools.length > 0
+    && !backend.tools.some((tool) => tool.available);
   const turns = useSyncExternalStore(subscribeChat, readChat, () => EMPTY);
   const [settled, setSettled] = useState<Set<string>>(new Set());
   const [runs, setRuns] = useState<SavedRun[] | null>(null);
@@ -177,6 +180,11 @@ export default function Dashboard() {
         </button>
       </div>
       {upload && <p role={upload.ok ? "status" : "alert"} className="mt-2 px-1 text-sm text-soft">{upload.text}</p>}
+      {noTools && (
+        <p className="mt-2 px-1 text-sm text-alarm" data-testid="no-tools">
+          Every research tool is off, so runs cannot start. <Link href="/tools">Turn one on in the Tool registry</Link>.
+        </p>
+      )}
     </form>
   );
 
